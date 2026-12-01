@@ -1,7 +1,7 @@
 """Run evaluation jobs: dataset × language × backend × model.
 
-    edge-speech-eval --sweep configs/sweeps/fleurs_parakeet.yaml
-    edge-speech-eval --backend parakeet --model auto:q4_k --languages en_us fr_fr --max-samples 20
+    edge-speech-eval --sweep configs/sweeps/cv27_omniasr_ctc_7b.yaml
+    edge-speech-eval --backend omniasr --model models/omniasr-ctc-7b-q4_k.gguf --languages sw ha --max-samples 20
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from .config import (
     Expansion,
     Job,
     ModelSpec,
-    detect_quant,
     expand_runs,
     load_registry,
     load_sweep,
@@ -72,12 +71,12 @@ class BatchOutcome:
     first_error: str
 
 
-def _cli_transcriber(job: Job, ctx: EvalContext, local_path: str | None) -> CliTranscriber:
+def _cli_transcriber(job: Job, ctx: EvalContext, local_path: str) -> CliTranscriber:
     env = {"HF_TOKEN": ctx.hf_token} if ctx.hf_token else None
     return CliTranscriber(
         crisp_bin=ctx.crisp_bin,
         backend=job.backend.name,
-        model_args=model_cli_args(job.model, local_path),
+        model_args=model_cli_args(local_path),
         language=job.asr_language,
         options=job.options,
         env=env,
@@ -85,19 +84,11 @@ def _cli_transcriber(job: Job, ctx: EvalContext, local_path: str | None) -> CliT
     )
 
 
-def _session_model_path(job: Job, ctx: EvalContext, local_path: str | None) -> str:
-    if local_path is not None:
-        return local_path
-    # The session API takes a file path; crispasr's CLI resolves (and downloads) auto models.
-    with _cli_transcriber(job, ctx, None) as cli:
-        return cli.warmup()
-
-
 def make_transcriber(job: Job, ctx: EvalContext) -> Transcriber:
     local_path = resolve_model_path(job.model, token=ctx.hf_token)
     if job.runner == "session":
         return SessionTranscriber(
-            model_path=_session_model_path(job, ctx, local_path),
+            model_path=local_path,
             backend=job.backend.name,
             language=job.asr_language,
             options=job.options,
@@ -180,13 +171,6 @@ def _mismatch_failure(job: Job, mismatch: str) -> JobResult:
     return JobResult(job, "failed", message=message)
 
 
-def _job_identity(job: Job) -> dict[str, Any]:
-    # quant is excluded: for `auto` models it is only known once crispasr reports the file it loaded.
-    identity = job.metadata()
-    del identity["quant"]
-    return identity
-
-
 def _clear_outputs(job: Job) -> None:
     for path in (job.output_path, job.errors_path, job.summary_path):
         path.unlink(missing_ok=True)
@@ -259,8 +243,6 @@ def _resolved_metadata(job: Job, transcriber: Transcriber) -> dict[str, Any]:
     metadata = job.metadata()
     metadata["crispasr_version"] = transcriber.version()
     metadata["model_file"] = model_file
-    if metadata["quant"] is None:
-        metadata["quant"] = detect_quant(Path(model_file).stem)
     return metadata
 
 
@@ -288,7 +270,7 @@ def _run_with_transcriber(
         return _mismatch_failure(job, mismatch)
 
     samples = iter_samples(
-        job.dataset, job.dataset_lang, token=ctx.hf_token, max_samples=job.max_samples, skip_idx=done
+        job.dataset, job.dataset_lang, max_samples=job.max_samples, skip_idx=done
     )
     new_records = 0
     errors = 0
@@ -316,14 +298,14 @@ def run_job(job: Job, ctx: EvalContext) -> JobResult:
         _clear_outputs(job)
 
     existing = read_records(job.output_path)
-    mismatch = _settings_mismatch(existing, _job_identity(job))
+    mismatch = _settings_mismatch(existing, job.metadata())
     if mismatch:
         return _mismatch_failure(job, mismatch)
     done = _done_indices(existing)
     if done:
         print(f"[resume] {job.describe()}: {len(done)} samples already done")
     if job.max_samples is not None and len(done) >= job.max_samples:
-        # Nothing left to do: skip model loading and dataset streaming entirely.
+        # Nothing left to do: skip model loading and audio decoding entirely.
         summary = _write_summary(job, existing, 0)
         return JobResult(job, "done", 0, 0, summary, message="already complete")
 
@@ -373,10 +355,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = p.add_argument_group("what to run (a sweep file, or one ad-hoc run)")
     src.add_argument("--sweep", type=Path, help="YAML sweep file (see configs/sweeps/)")
-    src.add_argument("--backend", help="CrispASR backend, e.g. parakeet, omniasr, whisper")
-    src.add_argument("--model", action="append", help="auto[:quant] | hf:owner/repo:file | path (repeatable)")
-    src.add_argument("--dataset", default="fleurs", help="dataset key in configs/datasets.yaml")
-    src.add_argument("--languages", nargs="+", help="dataset language keys, or 'all'")
+    src.add_argument("--backend", help="CrispASR backend: whisper, omniasr or omniasr-llm")
+    src.add_argument("--model", action="append", help="hf:owner/repo:file | path (repeatable)")
+    src.add_argument("--dataset", default="cv27", help="dataset key in configs/datasets.yaml")
+    src.add_argument("--languages", nargs="+", help="Common Voice locales, or 'all'")
 
     ov = p.add_argument_group("overrides (win over the sweep file)")
     ov.add_argument("--max-samples", type=int, help="samples per job")

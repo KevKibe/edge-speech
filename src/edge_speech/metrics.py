@@ -50,7 +50,7 @@ def safe_ratio(numerator: float, denominator: float) -> float:
 
 
 def corpus_scores(records: Iterable[Mapping[str, object]]) -> CorpusScores:
-    # Total errors / total reference words, as FLEURS results are normally reported.
+    # Total errors / total reference words (corpus-level), the usual way to report WER.
     # Averaging per-utterance WER instead would give short clips too much weight.
     references: list[str] = []
     predictions: list[str] = []

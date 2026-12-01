@@ -115,20 +115,14 @@ def resolve_model_path(
     *,
     token: str | None = None,
     downloader: Callable[..., str] | None = None,
-) -> str | None:
+) -> str:
     if model.kind == "path":
         return _local_model_path(model)
-    if model.kind == "hf":
-        return _download_hf_model(model, token, downloader)
-    return None  # "auto": CrispASR resolves and caches it
+    return _download_hf_model(model, token, downloader)
 
 
-def model_cli_args(model: ModelSpec, local_path: str | None) -> list[str]:
-    if local_path is not None:
-        return ["-m", local_path]
-    if model.quant:
-        return ["-m", f"auto:{model.quant}"]
-    return ["-m", "auto"]
+def model_cli_args(local_path: str) -> list[str]:
+    return ["-m", local_path]
 
 
 def _segment_text(segment: Any) -> str:

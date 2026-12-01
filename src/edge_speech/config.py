@@ -12,14 +12,13 @@ DEFAULT_REGISTRY_DIR = REPO_ROOT / "configs"
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "results"
 DEFAULT_CRISP_BIN = REPO_ROOT / "bin" / "crispasr"
 
-LANG_STYLES = ("iso1", "flores", "none")
+LANG_STYLES = ("iso1", "omni_code", "none")
 RUNNERS = ("cli", "session")
 OPTION_KEYS = {"vad", "chunk_seconds", "threads", "extra_args"}
 RUN_KEYS = {
-    "backend", "dataset", "languages", "models", "model", "quant_sweep", "options",
+    "backend", "dataset", "languages", "models", "model", "options",
     "runner", "batch_size", "max_samples", "output_dir", "lang_override",
 }
-QUANT_SWEEP_KEYS = {"repo", "file_template", "quants"}
 QUANT_PATTERN = re.compile(
     r"(?:^|[-_.])(f32|f16|bf16|q\d_k(?:_[sml])?|q\d_[01]|iq\d_\w+?|tq\d_0)(?:$|[-_.])", re.I
 )
@@ -36,25 +35,24 @@ class UnsupportedLanguage(Exception):
 
 @dataclass(frozen=True)
 class LanguageSpec:
-    code: str  # FLORES-200 code, the canonical key
+    code: str  # Common Voice locale, the canonical key
     name: str
     iso1: str | None
+    omni_code: str | None  # ISO 639-3 + script, as omniASR takes it (e.g. swh_Latn)
     space_delimited: bool = True
 
 
 @dataclass(frozen=True)
 class DatasetSpec:
     name: str
-    hf_id: str
+    adapter: str  # loader in data.ADAPTERS
+    root: Path  # local directory holding one subdirectory per locale
     split: str = "test"
-    audio_column: str = "audio"
-    text_column: str = "transcription"
-    config_template: str = "{lang}"
-    trust_remote_code: bool = False
-    languages: dict[str, str] = field(default_factory=dict)  # dataset key -> FLORES code
+    text_column: str = "sentence"
+    languages: tuple[str, ...] = ()  # locales; empty = every language in languages.yaml
 
-    def hf_config(self, dataset_lang: str) -> str:
-        return self.config_template.format(lang=dataset_lang)
+    def lang_dir(self, dataset_lang: str) -> Path:
+        return self.root / dataset_lang
 
 
 def _optional_float(value: Any) -> float | None:
@@ -111,7 +109,7 @@ class BackendSpec:
     name: str
     lang_style: str = "iso1"
     languages: frozenset[str] | None = None  # None = any
-    lang_aliases: dict[str, str] = field(default_factory=dict)
+    lang_aliases: dict[str, str | None] = field(default_factory=dict)  # locale -> code (None = no -l)
     options: RunOptions = RunOptions()
 
     def language_code(self, lang: LanguageSpec) -> str | None:
@@ -128,8 +126,10 @@ class BackendSpec:
             return None
         if lang.code in self.lang_aliases:
             return self.lang_aliases[lang.code]
-        if self.lang_style == "flores":
-            return lang.code
+        if self.lang_style == "omni_code":
+            if lang.omni_code is None:
+                raise UnsupportedLanguage(f"{self.name}: {lang.code} ({lang.name}) has no omni_code")
+            return lang.omni_code
         if lang.iso1 is None:
             raise UnsupportedLanguage(f"{self.name}: {lang.code} ({lang.name}) has no ISO 639-1 code")
         return lang.iso1
@@ -148,11 +148,10 @@ def _safe_label(text: str) -> str:
 
 @dataclass(frozen=True)
 class ModelSpec:
-    kind: str  # "path" (local file), "hf" (file in a Hugging Face repo) or "auto" (CrispASR registry default)
+    kind: str  # "path" (local file) or "hf" (file in a Hugging Face repo)
     path: str | None = None
     repo: str | None = None
     file: str | None = None
-    quant: str | None = None
     label_override: str | None = None
 
     @classmethod
@@ -165,25 +164,20 @@ class ModelSpec:
 
     @classmethod
     def _parse_string(cls, raw: str) -> ModelSpec:
-        if raw == "auto" or raw.startswith("auto:"):
-            _, _, quant = raw.partition(":")
-            return cls(kind="auto", quant=quant or None)
         if raw.startswith("hf:"):
             return cls._parse_hf(raw.removeprefix("hf:"))
         return cls(kind="path", path=raw)
 
     @classmethod
     def _parse_mapping(cls, raw: dict[str, Any]) -> ModelSpec:
-        sources = {"path", "hf", "auto"} & set(raw)
+        sources = {"path", "hf"} & set(raw)
         if len(sources) != 1:
-            raise ConfigError(f"model needs exactly one of path/hf/auto, got {raw!r}")
+            raise ConfigError(f"model needs exactly one of path/hf, got {raw!r}")
 
         if "path" in raw:
             spec = cls(kind="path", path=str(raw["path"]))
-        elif "hf" in raw:
-            spec = cls._parse_hf(str(raw["hf"]))
         else:
-            spec = cls(kind="auto", quant=_auto_quant(raw["auto"]))
+            spec = cls._parse_hf(str(raw["hf"]))
 
         label = raw.get("label")
         return replace(spec, label_override=str(label) if label else None)
@@ -200,26 +194,12 @@ class ModelSpec:
             return _safe_label(self.label_override)
         if self.kind == "path":
             return _safe_label(Path(self.path or "").stem)
-        if self.kind == "hf":
-            return _safe_label(Path(self.file or "").stem)
-        if self.quant:
-            return _safe_label(f"{backend}-auto-{self.quant}")
-        return _safe_label(f"{backend}-auto")
+        return _safe_label(Path(self.file or "").stem)
 
     def source(self) -> str:
         if self.kind == "path":
             return str(self.path)
-        if self.kind == "hf":
-            return f"hf:{self.repo}:{self.file}"
-        if self.quant:
-            return f"auto:{self.quant}"
-        return "auto"
-
-
-def _auto_quant(value: Any) -> str | None:
-    if value in (None, True, "default"):
-        return None
-    return str(value)
+        return f"hf:{self.repo}:{self.file}"
 
 
 @dataclass(frozen=True)
@@ -256,16 +236,21 @@ def _string_dict(raw: dict[Any, Any] | None) -> dict[str, str]:
     return result
 
 
+def _optional_str(value: Any) -> str | None:
+    return None if value is None else str(value)
+
+
 def _load_languages(path: Path) -> dict[str, LanguageSpec]:
     languages: dict[str, LanguageSpec] = {}
     for code, raw in _read_yaml(path).items():
+        code = str(code)
         if not isinstance(raw, dict) or "name" not in raw:
             raise ConfigError(f"languages.yaml: {code} needs at least a name")
-        iso1 = raw.get("iso1")
         languages[code] = LanguageSpec(
             code=code,
             name=str(raw["name"]),
-            iso1=None if iso1 is None else str(iso1),
+            iso1=_optional_str(raw.get("iso1")),
+            omni_code=_optional_str(raw.get("omni_code")),
             space_delimited=bool(raw.get("space_delimited", True)),
         )
     return languages
@@ -274,20 +259,19 @@ def _load_languages(path: Path) -> dict[str, LanguageSpec]:
 def _load_datasets(path: Path, languages: dict[str, LanguageSpec]) -> dict[str, DatasetSpec]:
     datasets: dict[str, DatasetSpec] = {}
     for name, raw in _read_yaml(path).items():
-        if not isinstance(raw, dict) or "hf_id" not in raw:
-            raise ConfigError(f"datasets.yaml: {name} needs hf_id")
-        dataset_languages = _string_dict(raw.get("languages"))
-        unknown = sorted(code for code in dataset_languages.values() if code not in languages)
+        if not isinstance(raw, dict) or not {"adapter", "root"} <= set(raw):
+            raise ConfigError(f"datasets.yaml: {name} needs adapter and root")
+        dataset_languages = tuple(str(code) for code in raw.get("languages") or languages)
+        unknown = sorted(code for code in dataset_languages if code not in languages)
         if unknown:
-            raise ConfigError(f"datasets.yaml: {name} maps to unknown languages {unknown}")
+            raise ConfigError(f"datasets.yaml: {name} lists languages not in languages.yaml: {unknown}")
+        root = Path(str(raw["root"])).expanduser()
         datasets[name] = DatasetSpec(
             name=name,
-            hf_id=str(raw["hf_id"]),
+            adapter=str(raw["adapter"]),
+            root=root if root.is_absolute() else REPO_ROOT / root,
             split=str(raw.get("split", "test")),
-            audio_column=str(raw.get("audio_column", "audio")),
-            text_column=str(raw.get("text_column", "transcription")),
-            config_template=str(raw.get("config_template", "{lang}")),
-            trust_remote_code=bool(raw.get("trust_remote_code", False)),
+            text_column=str(raw.get("text_column", "sentence")),
             languages=dataset_languages,
         )
     return datasets
@@ -300,7 +284,7 @@ def _load_backends(path: Path, languages: dict[str, LanguageSpec]) -> dict[str, 
         lang_style = str(raw.get("lang_style", "iso1"))
         if lang_style not in LANG_STYLES:
             raise ConfigError(f"backends.yaml: {name}.lang_style must be one of {LANG_STYLES}")
-        aliases = _string_dict(raw.get("lang_aliases"))
+        aliases = {str(code): _optional_str(value) for code, value in (raw.get("lang_aliases") or {}).items()}
         unknown = sorted(code for code in aliases if code not in languages)
         if unknown:
             raise ConfigError(f"backends.yaml: {name}.lang_aliases has unknown languages {unknown}")
@@ -361,10 +345,10 @@ class Job:
     def metadata(self) -> dict[str, Any]:
         return {
             "dataset": self.dataset.name,
-            "hf_dataset": self.dataset.hf_id,
             "split": self.dataset.split,
             "dataset_lang": self.dataset_lang,
             "language": self.language.code,
+            "language_name": self.language.name,
             "asr_language": self.asr_language,
             "backend": self.backend.name,
             "model": self.model_label,
@@ -406,29 +390,14 @@ def _as_list(value: Any, what: str) -> list[Any]:
     raise ConfigError(f"{what} must be a list")
 
 
-def _quant_sweep_models(sweep: Any, where: str) -> list[ModelSpec]:
-    if not isinstance(sweep, dict) or not QUANT_SWEEP_KEYS <= set(sweep):
-        raise ConfigError(f"{where}.quant_sweep needs repo, file_template, quants")
-    file_template = str(sweep["file_template"])
-    if "{quant}" not in file_template:
-        raise ConfigError(f"{where}.quant_sweep.file_template must contain {{quant}}")
-    models = []
-    for quant in _as_list(sweep["quants"], f"{where}.quant_sweep.quants"):
-        file = file_template.format(quant=quant)
-        models.append(ModelSpec(kind="hf", repo=str(sweep["repo"]), file=file))
-    return models
-
-
 def _run_models(run: dict[str, Any], where: str) -> list[ModelSpec]:
     models = []
     for raw in _as_list(run.get("models"), f"{where}.models"):
         models.append(ModelSpec.parse(raw))
     if "model" in run:
         models.append(ModelSpec.parse(run["model"]))
-    if run.get("quant_sweep") is not None:
-        models.extend(_quant_sweep_models(run["quant_sweep"], where))
     if not models:
-        raise ConfigError(f"{where} needs models, model, or quant_sweep")
+        raise ConfigError(f"{where} needs models or model")
     return models
 
 
@@ -475,7 +444,7 @@ def _parse_run(
         raise ConfigError(f"{where} missing backend")
 
     backend = registry.backend(str(merged["backend"]))
-    dataset = registry.dataset(str(merged.get("dataset", "fleurs")))
+    dataset = registry.dataset(str(merged.get("dataset", "cv27")))
     runner = _parse_runner(merged.get("runner", "cli"), where)
     batch_size = _parse_batch_size(merged.get("batch_size", 16), where)
     max_samples = _optional_int(merged.get("max_samples"))
@@ -512,7 +481,7 @@ def _expand_run(settings: RunSettings, registry: Registry) -> Expansion:
     for dataset_lang in settings.dataset_langs:
         if dataset_lang not in dataset.languages:
             raise ConfigError(f"{settings.where}: {dataset_lang!r} is not a {dataset.name} language")
-        lang = registry.languages[dataset.languages[dataset_lang]]
+        lang = registry.languages[dataset_lang]
         try:
             asr_language = _resolve_asr_language(settings, dataset_lang, lang)
         except UnsupportedLanguage as exc:

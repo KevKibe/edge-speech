@@ -10,7 +10,7 @@ env:
 
 jobs:
   tests:
-    # Real crispasr build, real models (whisper tiny.en, moonshine auto) and real FLEURS samples.
+    # Real crispasr build and a real model (whisper tiny.en) on tests/data/jfk.wav.
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

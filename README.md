@@ -1,146 +1,107 @@
-# edge-speech
+# Quantized ASR for African languages on CPU
 
-Evaluate [CrispASR](https://github.com/CrispStrobe/CrispASR) backends and GGUF models on
-Hugging Face speech datasets, starting with FLEURS. Each job is a
-**dataset × language × backend × model** combination.
+Code for the Deep Learning Indaba 2027 paper. It measures what GGUF quantization does to
+omniASR accuracy and speed on CPU, on Mozilla Common Voice, for the 23 African languages
+PazaBench evaluates on Common Voice, with English as a control. All inference runs through
+[CrispASR](https://github.com/CrispStrobe/CrispASR).
+
+Each job is one **dataset × language × backend × model** combination.
 
 ## Setup
 
 ```bash
 uv sync --group dev
-./build_binary.sh            # clones + builds CrispASR, installs bin/crispasr
-# optional: CRISPASR_REF=v0.8.55 (pin a version), BUILD_TARGET=crispasr-cli (build only the CLI)
-echo "HF_TOKEN=hf_..." >> .env   # optional, for gated repos
-```
-
-> macOS note: the scipy wheel used on Python 3.10 fails to load on recent macOS, which breaks
-> FLEURS streaming. The project is pinned to Python 3.12 (`.python-version`), so `uv sync --group dev` picks it automatically.
-
-## Running evaluations
-
-Sweep files in [configs/sweeps/](configs/sweeps/) describe what to run:
-
-```yaml
-defaults:
-  dataset: fleurs
-  max_samples: 100
-  runner: cli          # cli: crispasr binary, one process per batch | session: Python bindings
-  batch_size: 25
-
-runs:
-  - backend: parakeet
-    languages: [en_us, fr_fr, sw_ke]   # or `all`; unsupported languages are skipped
-    models:
-      - auto:q4_k                       # CrispASR registry default at a quant
-      - hf: cstr/parakeet-tdt-0.6b-v3-GGUF:parakeet-tdt-0.6b-v3-q8_0.gguf
-      - path: models/my-model.gguf
-    options: {vad: false, chunk_seconds: null, extra_args: []}
-
-  - backend: omniasr
-    languages: all
-    quant_sweep:
-      repo: cstr/omniASR-CTC-300M-v2-GGUF
-      file_template: "omniasr-ctc-300m-v2-{quant}.gguf"
-      quants: [q8_0, q4_k]
-```
-
-```bash
-uv run edge-speech-eval --sweep configs/sweeps/fleurs_multi_backend.yaml --dry-run   # list jobs + skips
-uv run edge-speech-eval --sweep configs/sweeps/fleurs_multi_backend.yaml
-uv run edge-speech-eval --backend whisper --model hf:ggerganov/whisper.cpp:ggml-small.bin \
-    --languages sw_ke en_us --max-samples 50                                          # ad-hoc run
-uv run edge-speech-analyze          # results/summary.csv + results/plots/
-```
-
-Runs **resume**: finished samples are skipped. Failed samples go to `*.errors.jsonl` and are
-retried on the next run. Pass `--overwrite` to start over.
-
-Runs fail loudly instead of producing results that look valid:
-
-- Before timing starts, each job runs an untimed **warm-up** on a 3 s speech clip ([warmup.wav](src/edge_speech/assets/warmup.wav), from jfk.wav; speech, because `--vad` gives no output on silence). It checks that the
-  binary, model and options work, triggers any downloads, and records the model file crispasr
-  actually loaded (`model_file`; `quant` comes from it for `auto` models).
-- A job with any failed sample ends as `failed` (exit code 1), even though its successful samples are kept.
-- If crispasr warns that it ignored a requested option (e.g. `--vad` on a backend without VAD), the job fails.
-- Resuming into results made with different settings (options, model, runner, crispasr version)
-  is refused; use `--overwrite` or another `--output-dir`.
-- Malformed crispasr output, corrupt result lines (other than a half-written last line), records
-  missing fields, and unknown backends or languages are errors.
-
-### Session runner
-
-`runner: session` keeps the model loaded in-process and times each utterance exactly:
-
-```bash
-uv pip install -e CrispASR/python
+./build_binary.sh                      # clones and builds CrispASR (pinned), installs bin/crispasr
+uv pip install -e CrispASR/python      # Python bindings, for runner: session
 export CRISPASR_LIB_PATH=$PWD/CrispASR/build/src/libcrispasr.dylib   # .so on Linux
 ```
 
-It takes all three model forms. For `auto`, the warm-up runs the CLI once to resolve and download the
-model file, then the session loads that file. It doesn't support `vad`, `chunk_seconds` or `extra_args`.
+## Languages
 
-The CLI runner's speed numbers include one model load per batch, because each batch is a new
-crispasr process. Use the session runner for RTFx without model loading.
+[configs/languages.yaml](configs/languages.yaml) is keyed by Common Voice locale. The 23
+languages come from the PazaBench space's paper-era source (`microsoft/paza-bench` at commit
+`7a31ba6`, `src/about.py`). The live space has since added more Common Voice languages.
+
+| Locale | Language | ISO 639-1 | omniASR code |
+|---|---|---|---|
+| af | Afrikaans | af | afr_Latn |
+| am | Amharic | am | amh_Ethi |
+| ar | Arabic | ar | arb_Arab |
+| bas | Basaa | – | bas_Latn |
+| luo | Dholuo | – | luo_Latn |
+| dyu | Dioula | – | dyu_Latn |
+| eko | Ekoti | – | eko_Latn |
+| ha | Hausa | ha | hau_Latn |
+| ig | Igbo | ig | ibo_Latn |
+| kab | Kabyle | – | kab_Latn |
+| kln | Kalenjin | – | kln_Latn |
+| dav | Kidaw'ida | – | dav_Latn |
+| rw | Kinyarwanda | rw | kin_Latn |
+| lg | Luganda | lg | lug_Latn |
+| nyu | Nyungwe | – | nyu_Latn |
+| tn | Setswana | tn | tsn_Latn |
+| sw | Swahili | sw | swh_Latn |
+| zgh | Tamazight | – | zgh_Tfng |
+| tig | Tigre | – | tig_Ethi |
+| ti | Tigrinya | ti | tir_Ethi |
+| tw | Twi | tw | twi_Latn |
+| yo | Yoruba | yo | yor_Latn |
+| zu | Zulu | zu | zul_Latn |
+| en | English (control) | en | eng_Latn |
+
+omniASR-LLM conditions on the language, and two codes are not in its `supported_langs`:
+
+- **Twi** runs with `aka_Latn` (Akan).
+- **Tamazight** runs without a language code. CrispASR v0.8.55 has no language-free decoding
+  path: with no code it conditions on `eng_Latn`. Read Tamazight LLM results with that in mind.
 
 ## Configuration
 
 | File | Purpose |
 |---|---|
-| [configs/datasets.yaml](configs/datasets.yaml) | HF dataset adapters: repo, split, audio/text columns, language keys → FLORES codes |
-| [configs/languages.yaml](configs/languages.yaml) | FLORES-200 code → name, ISO 639-1, whether words are space-delimited |
-| [configs/backends.yaml](configs/backends.yaml) | per backend: language code style (`iso1`/`flores`/`none`), supported languages, default options |
+| [configs/languages.yaml](configs/languages.yaml) | Common Voice locale → name, ISO 639-1, omniASR code, space-delimited |
+| [configs/backends.yaml](configs/backends.yaml) | `whisper`, `omniasr` (CTC), `omniasr-llm`: language code style, aliases, default options |
+| [configs/datasets.yaml](configs/datasets.yaml) | local dataset adapters |
+| [configs/sweeps/](configs/sweeps/) | what to run |
 
-To add a dataset, add an entry to `datasets.yaml`. To restrict or alias a backend's languages,
-edit `backends.yaml`. A backend must be listed there before it can be used.
-The language lists come from the CrispASR README, because `crispasr --list-backends-json` doesn't include them.
+Models are `path: models/x.gguf` (a local file) or `hf: owner/repo:file` (a file in a
+Hugging Face repo).
+
+Runners:
+
+- `cli` runs one crispasr process per batch. Its timings include one model load per batch.
+- `session` keeps the model loaded through the Python bindings and times each utterance
+  separately. It doesn't support `vad`, `chunk_seconds` or `extra_args`.
 
 ## Results
 
 ```
-results/{dataset}/{dataset_lang}/{backend}/{model}.jsonl          one record per utterance, full metadata
-results/{dataset}/{dataset_lang}/{backend}/{model}.summary.json   corpus metrics for the job
-results/{dataset}/{dataset_lang}/{backend}/{model}.errors.jsonl   failed samples
+results/{dataset}/{locale}/{backend}/{model}.jsonl          one record per utterance, full metadata
+results/{dataset}/{locale}/{backend}/{model}.summary.json   corpus metrics for the job
+results/{dataset}/{locale}/{backend}/{model}.errors.jsonl   failed samples
 ```
 
-Scoring:
+Runs resume: finished samples are skipped, and failed samples are retried. Resuming into
+results made with different settings is refused; pass `--overwrite` to start over.
 
-- Reference and prediction both pass through the same normalizer
-  ([normalize.py](src/edge_speech/normalize.py)): NFKC, lowercase, bracketed tags removed,
-  punctuation and symbols stripped, combining marks kept. Punctuating and non-punctuating
-  backends are therefore comparable.
-- WER and CER are **corpus-level**: total errors ÷ total reference words or characters.
-- For languages written without spaces (zh, ja, th, lo, km, my, yue), CER is the primary metric.
-- `rtf` = compute time ÷ audio time; `rtfx` = 1 / rtf.
-- `latency_method` records how latency was measured: `session` (exact, per utterance),
-  `batch_apportioned` (one CLI process per batch, split by duration), or
-  `process_with_model_load` (legacy runs, which include model loading).
-
-The committed `results/fleurs/sw_ke/omniasr/` files are migrated from earlier runs. Those ran with
-`--vad --chunk-seconds 5` and a model load for every sample, so their speed numbers aren't
-comparable with new runs.
+Scoring: reference and prediction both go through [normalize.py](src/edge_speech/normalize.py)
+(NFKC, lowercase, bracketed tags removed, punctuation and symbols stripped, diacritics and
+other combining marks kept). WER and CER are corpus-level: total errors ÷ total reference
+words or characters.
 
 ## Tests
 
 ```bash
-./build_binary.sh                      # bin/crispasr and libcrispasr (session runner)
-uv pip install -e CrispASR/python      # crispasr Python bindings
 uv run pytest -s
 ```
 
-Every test uses the real crispasr build, real models and real data; nothing is faked. A missing
-build fails the suite (it never skips). The tests need network on first run to download models
-and to stream FLEURS.
+The tests use the real crispasr build and a real model; nothing is faked, and a missing build
+fails the suite.
 
-- [tests/test_transcription.py](tests/test_transcription.py):
-  - transcribes the local audio file [tests/data/jfk.wav](tests/data/jfk.wav) with a local model
-    file, a Hugging Face model (`hf:`) and a crispasr `auto` model (moonshine), each through both
-    runners (`cli`, `session`);
-  - transcribes a batch of files in one CLI process, and with `vad` + `chunk_seconds`;
-  - runs a sweep on two real FLEURS `en_us` samples with both runners, resumes it, and analyzes
-    the results (CSV and plots).
-- [tests/test_configs_and_results.py](tests/test_configs_and_results.py): every sweep in
-  `configs/sweeps/` and an ad-hoc run expand (`--dry-run`), and the committed results analyze.
+- [tests/test_transcription.py](tests/test_transcription.py) transcribes
+  [tests/data/jfk.wav](tests/data/jfk.wav) with whisper `ggml-tiny.en` through each runner.
+- [tests/test_configs_and_results.py](tests/test_configs_and_results.py) dry-runs every sweep in
+  `configs/sweeps/`.
 
-GitHub Actions ([.github/workflows/tests.yml](.github/workflows/tests.yml)) builds crispasr with
-`build_binary.sh` (pinned via `CRISPASR_REF`; the CLI and the shared library only; cached),
-installs the bindings and runs the whole suite on Python 3.12.
+GitHub Actions ([.github/workflows/tests.yml](.github/workflows/tests.yml)) builds the pinned
+crispasr and runs the suite on Python 3.12.
