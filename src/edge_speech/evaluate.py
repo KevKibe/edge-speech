@@ -7,9 +7,12 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import os
+import platform
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -18,8 +21,11 @@ from typing import Any, Iterable, Iterator, Sequence
 
 from dotenv import load_dotenv
 
+import numpy as np
+
 from .config import (
     DEFAULT_CRISP_BIN,
+    REPO_ROOT,
     DEFAULT_REGISTRY_DIR,
     ConfigError,
     Expansion,
@@ -29,7 +35,8 @@ from .config import (
     load_registry,
     load_sweep,
 )
-from .data import Sample, iter_samples
+from .data import Sample, iter_samples, sample_clips
+from .gguf_info import model_info
 from .metrics import corpus_scores, utterance_scores
 from .runners import (
     CliTranscriber,
@@ -84,8 +91,8 @@ def _cli_transcriber(job: Job, ctx: EvalContext, local_path: str) -> CliTranscri
     )
 
 
-def make_transcriber(job: Job, ctx: EvalContext) -> Transcriber:
-    local_path = resolve_model_path(job.model, token=ctx.hf_token)
+def make_transcriber(job: Job, ctx: EvalContext, local_path: str | None = None) -> Transcriber:
+    local_path = local_path or resolve_model_path(job.model, token=ctx.hf_token)
     if job.runner == "session":
         return SessionTranscriber(
             model_path=local_path,
@@ -137,19 +144,56 @@ def _latency_methods(records: Sequence[dict[str, Any]]) -> list[str]:
     return sorted(methods)
 
 
-def summarize_job(job: Job, records: Sequence[dict[str, Any]], errors: int) -> dict[str, Any]:
+def latency_percentiles(records: Sequence[dict[str, Any]]) -> dict[str, float | None]:
+    # Only meaningful when each utterance was timed on its own (session runner).
+    latencies = [float(r["latency"]) for r in records if r.get("latency_method") == "session"]
+    if not latencies or len(latencies) != len(records):
+        return {"latency_p50_s": None, "latency_p90_s": None}
+    p50, p90 = np.percentile(latencies, [50, 90])
+    return {"latency_p50_s": round(float(p50), 6), "latency_p90_s": round(float(p90), 6)}
+
+
+def _record_value(records: Sequence[dict[str, Any]], key: str) -> Any:
+    for record in reversed(records):
+        if record.get(key) is not None:
+            return record[key]
+    return None
+
+
+def summarize_job(
+    job: Job, records: Sequence[dict[str, Any]], errors: int, run_info: dict[str, Any] | None = None
+) -> dict[str, Any]:
     summary = job.metadata()
+    for key in ("crispasr_version", "crispasr_bindings_version", "model_file", "model_file_bytes", "model_params", "model_bpw",
+                "cpu_model", "cpu_physical_cores", "cpu_logical_cores", "git_commit"):
+        summary[key] = _record_value(records, key)
     for key, value in corpus_scores(records).as_dict().items():
         summary[key] = _json_safe(value)
+    summary.update(latency_percentiles(records))
     summary["primary_metric"] = "wer" if job.language.space_delimited else "cer"
     summary["latency_methods"] = _latency_methods(records)
+    # From the latest invocation of this job (absent if it had nothing left to run).
+    summary.update(run_info or _previous_run_info(job))
     summary["errors"] = errors
     summary["output"] = str(job.output_path)
     return summary
 
 
-def _write_summary(job: Job, records: Sequence[dict[str, Any]], errors: int) -> dict[str, Any]:
-    summary = summarize_job(job, records, errors)
+RUN_INFO_KEYS = ("model_load_s", "peak_rss_bytes", "peak_rss_source")
+
+
+def _previous_run_info(job: Job) -> dict[str, Any]:
+    if not job.summary_path.is_file():
+        return {key: None for key in RUN_INFO_KEYS}
+    with open(job.summary_path, "r", encoding="utf-8") as f:
+        previous = json.load(f)
+    return {key: previous.get(key) for key in RUN_INFO_KEYS}
+
+
+def _write_summary(
+    job: Job, records: Sequence[dict[str, Any]], errors: int, run_info: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    summary = summarize_job(job, records, errors, run_info)
     with open(job.summary_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2, ensure_ascii=False)
     return summary
@@ -238,16 +282,118 @@ def _transcribe_batch(
     return outcome
 
 
-def _resolved_metadata(job: Job, transcriber: Transcriber) -> dict[str, Any]:
+def _git_commit() -> str | None:
+    try:
+        sha = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return f"{sha}-dirty" if dirty else sha
+
+
+def _sysctl(name: str) -> str | None:
+    try:
+        return subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def _linux_cpu() -> tuple[str | None, int | None]:
+    model, cores = None, set()
+    physical_id = core_id = None
+    try:
+        with open("/proc/cpuinfo", "r", encoding="utf-8") as f:
+            for line in f:
+                key, _, value = line.partition(":")
+                key, value = key.strip(), value.strip()
+                if key == "model name" and model is None:
+                    model = value
+                elif key == "physical id":
+                    physical_id = value
+                elif key == "core id":
+                    core_id = value
+                    cores.add((physical_id, core_id))
+    except OSError:
+        pass
+    return model, len(cores) or None
+
+
+@functools.cache
+def host_info() -> dict[str, Any]:
+    if sys.platform == "darwin":
+        model = _sysctl("machdep.cpu.brand_string")
+        physical = _sysctl("hw.physicalcpu")
+        physical_cores = int(physical) if physical else None
+    else:
+        model, physical_cores = _linux_cpu()
+    return {
+        "cpu_model": model or platform.processor() or platform.machine(),
+        "cpu_physical_cores": physical_cores,
+        "cpu_logical_cores": os.cpu_count(),
+        "git_commit": _git_commit(),
+    }
+
+
+# Compared against existing records before resuming; everything else in a record may differ
+# between invocations (e.g. git_commit).
+IDENTITY_EXTRA_KEYS = ("crispasr_version", "model_file", "cpu_model")
+
+
+def _resolved_metadata(job: Job, ctx: EvalContext, transcriber: Transcriber, local_path: str) -> dict[str, Any]:
     model_file = transcriber.warmup()
     metadata = job.metadata()
-    metadata["crispasr_version"] = transcriber.version()
+    if isinstance(transcriber, CliTranscriber):
+        metadata["crispasr_version"] = transcriber.version()
+    else:
+        # The bindings report only the release; the CLI from the same build adds the git sha.
+        metadata["crispasr_version"] = _cli_transcriber(job, ctx, local_path).version()
+        metadata["crispasr_bindings_version"] = transcriber.version()
     metadata["model_file"] = model_file
+    metadata.update(model_info(model_file).as_dict())
+    metadata.update(host_info())
     return metadata
 
 
-def _finished_result(job: Job, new_records: int, errors: int) -> JobResult:
-    summary = _write_summary(job, read_records(job.output_path), errors)
+def _identity(metadata: dict[str, Any]) -> dict[str, Any]:
+    identity = {key: value for key, value in metadata.items() if key not in host_info()}
+    identity["cpu_model"] = metadata.get("cpu_model")
+    return identity
+
+
+def _run_info(job: Job, ctx: EvalContext, transcriber: Transcriber, local_path: str) -> dict[str, Any]:
+    if isinstance(transcriber, CliTranscriber):
+        # Each batch is its own crispasr process; report the largest.
+        return {"model_load_s": None, "peak_rss_bytes": transcriber.peak_rss_bytes, "peak_rss_source": "cli_batches"}
+    # The session lives inside this Python process, whose RSS also counts Python and earlier
+    # jobs. Measure one crispasr CLI process on the warm-up clip instead (untimed).
+    try:
+        with _cli_transcriber(job, ctx, local_path) as probe:
+            probe.warmup()
+            peak = probe.peak_rss_bytes
+    except TranscriberError as exc:
+        print(f"[warn] {job.describe()}: peak RSS probe failed: {exc}")
+        peak = None
+    return {"model_load_s": transcriber.model_load_s, "peak_rss_bytes": peak, "peak_rss_source": "cli_probe_warmup"}
+
+
+def write_clip_list(job: Job) -> Path:
+    """The clip ids a job evaluates, in order, for the paper's appendix."""
+    n = "all" if job.max_samples is None else job.max_samples
+    path = Path(job.output_dir) / job.dataset.name / job.dataset_lang / f"clips.seed{job.seed}.n{n}.tsv"
+    if not path.is_file():
+        clips = sample_clips(job.dataset, job.dataset_lang, job.max_samples, job.seed)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("idx\tclip_id\n")
+            for idx, clip in enumerate(clips):
+                f.write(f"{idx}\t{clip.path}\n")
+    return path
+
+
+def _finished_result(job: Job, new_records: int, errors: int, run_info: dict[str, Any]) -> JobResult:
+    summary = _write_summary(job, read_records(job.output_path), errors, run_info)
     if errors:
         message = f"{errors} sample(s) failed; see {job.errors_path}"
         return JobResult(job, "failed", new_records, errors, summary, message=message)
@@ -260,17 +406,18 @@ def _run_with_transcriber(
     transcriber: Transcriber,
     existing: Sequence[dict[str, Any]],
     done: frozenset[int],
+    local_path: str,
 ) -> JobResult:
     try:
-        metadata = _resolved_metadata(job, transcriber)
+        metadata = _resolved_metadata(job, ctx, transcriber, local_path)
     except TranscriberError as exc:
         return JobResult(job, "failed", message=str(exc))
-    mismatch = _settings_mismatch(existing, metadata)
+    mismatch = _settings_mismatch(existing, _identity(metadata))
     if mismatch:
         return _mismatch_failure(job, mismatch)
 
     samples = iter_samples(
-        job.dataset, job.dataset_lang, max_samples=job.max_samples, skip_idx=done
+        job.dataset, job.dataset_lang, max_samples=job.max_samples, skip_idx=done, seed=job.seed
     )
     new_records = 0
     errors = 0
@@ -289,7 +436,7 @@ def _run_with_transcriber(
         elapsed = time.perf_counter() - started
         print(f"[{job.describe()}] {len(done) + new_records} done, {errors} errors ({elapsed:.0f}s)")
 
-    return _finished_result(job, new_records, errors)
+    return _finished_result(job, new_records, errors, _run_info(job, ctx, transcriber, local_path))
 
 
 def run_job(job: Job, ctx: EvalContext) -> JobResult:
@@ -301,6 +448,11 @@ def run_job(job: Job, ctx: EvalContext) -> JobResult:
     mismatch = _settings_mismatch(existing, job.metadata())
     if mismatch:
         return _mismatch_failure(job, mismatch)
+    try:
+        clip_list = write_clip_list(job)
+    except FileNotFoundError as exc:
+        return JobResult(job, "failed", message=str(exc))
+    print(f"[clips] {clip_list}")
     done = _done_indices(existing)
     if done:
         print(f"[resume] {job.describe()}: {len(done)} samples already done")
@@ -310,11 +462,12 @@ def run_job(job: Job, ctx: EvalContext) -> JobResult:
         return JobResult(job, "done", 0, 0, summary, message="already complete")
 
     try:
-        transcriber = make_transcriber(job, ctx)
+        local_path = resolve_model_path(job.model, token=ctx.hf_token)
+        transcriber = make_transcriber(job, ctx, local_path)
     except TranscriberError as exc:
         return JobResult(job, "failed", message=str(exc))
     with transcriber:
-        return _run_with_transcriber(job, ctx, transcriber, existing, done)
+        return _run_with_transcriber(job, ctx, transcriber, existing, done, local_path)
 
 
 def run_jobs(jobs: Sequence[Job], ctx: EvalContext) -> list[JobResult]:

@@ -14,10 +14,13 @@ DEFAULT_CRISP_BIN = REPO_ROOT / "bin" / "crispasr"
 
 LANG_STYLES = ("iso1", "omni_code", "none")
 RUNNERS = ("cli", "session")
-OPTION_KEYS = {"vad", "chunk_seconds", "threads", "extra_args"}
+OPTION_KEYS = {"gpu", "vad", "chunk_seconds", "threads", "extra_args"}
+DEFAULT_SEED = 2027
+DEFAULT_THREADS = 4  # crispasr's own default for -t and the session's n_threads
+SELECTED_LANGUAGES_FILE = "languages_selected.yaml"
 RUN_KEYS = {
     "backend", "dataset", "languages", "models", "model", "options",
-    "runner", "batch_size", "max_samples", "output_dir", "lang_override",
+    "runner", "batch_size", "max_samples", "seed", "output_dir", "lang_override",
 }
 QUANT_PATTERN = re.compile(
     r"(?:^|[-_.])(f32|f16|bf16|q\d_k(?:_[sml])?|q\d_[01]|iq\d_\w+?|tq\d_0)(?:$|[-_.])", re.I
@@ -65,6 +68,7 @@ def _optional_int(value: Any) -> int | None:
 
 @dataclass(frozen=True)
 class RunOptions:
+    gpu: bool = False  # the paper is CPU-only; crispasr otherwise uses the GPU when it finds one
     vad: bool = False
     chunk_seconds: float | None = None
     threads: int | None = None
@@ -78,6 +82,8 @@ class RunOptions:
             raise ConfigError(f"unknown option(s): {sorted(unknown)}")
 
         updates: dict[str, Any] = {}
+        if "gpu" in raw:
+            updates["gpu"] = bool(raw["gpu"])
         if "vad" in raw:
             updates["vad"] = bool(raw["vad"])
         if "chunk_seconds" in raw:
@@ -90,6 +96,7 @@ class RunOptions:
 
     def as_dict(self) -> dict[str, Any]:
         return {
+            "gpu": self.gpu,
             "vad": self.vad,
             "chunk_seconds": self.chunk_seconds,
             "threads": self.threads,
@@ -207,6 +214,7 @@ class Registry:
     datasets: dict[str, DatasetSpec]
     languages: dict[str, LanguageSpec]
     backends: dict[str, BackendSpec]
+    selected_languages: tuple[str, ...] | None = None  # from languages_selected.yaml, if present
 
     def backend(self, name: str) -> BackendSpec:
         if name not in self.backends:
@@ -304,7 +312,19 @@ def load_registry(registry_dir: Path = DEFAULT_REGISTRY_DIR) -> Registry:
     languages = _load_languages(registry_dir / "languages.yaml")
     datasets = _load_datasets(registry_dir / "datasets.yaml", languages)
     backends = _load_backends(registry_dir / "backends.yaml", languages)
-    return Registry(datasets=datasets, languages=languages, backends=backends)
+    selected = _load_selected(registry_dir / SELECTED_LANGUAGES_FILE, languages)
+    return Registry(datasets=datasets, languages=languages, backends=backends, selected_languages=selected)
+
+
+def _load_selected(path: Path, languages: dict[str, LanguageSpec]) -> tuple[str, ...] | None:
+    # Written by scripts/check_languages.py: the languages with enough test clips.
+    if not path.is_file():
+        return None
+    selected = [str(code) for code in _read_yaml(path).get("selected") or []]
+    unknown = sorted(code for code in selected if code not in languages)
+    if unknown:
+        raise ConfigError(f"{path.name}: languages not in languages.yaml: {unknown}")
+    return tuple(selected)
 
 
 @dataclass(frozen=True)
@@ -319,6 +339,7 @@ class Job:
     runner: str = "cli"
     batch_size: int = 16
     max_samples: int | None = None
+    seed: int = DEFAULT_SEED
     output_dir: Path = DEFAULT_OUTPUT_DIR
 
     @property
@@ -346,6 +367,7 @@ class Job:
         return {
             "dataset": self.dataset.name,
             "split": self.dataset.split,
+            "sample_seed": self.seed,
             "dataset_lang": self.dataset_lang,
             "language": self.language.code,
             "language_name": self.language.name,
@@ -356,6 +378,7 @@ class Job:
             "quant": detect_quant(self.model_label),
             "runner": self.runner,
             "options": self.options.as_dict(),
+            "threads": self.options.threads or DEFAULT_THREADS,
         }
 
 
@@ -373,6 +396,7 @@ class RunSettings:
     runner: str
     batch_size: int
     max_samples: int | None
+    seed: int
     output_dir: Path
     options: RunOptions
     lang_override: dict[str, str]
@@ -423,11 +447,19 @@ def _parse_batch_size(value: Any, where: str) -> int:
     return batch_size
 
 
-def _dataset_languages(value: Any, dataset: DatasetSpec, where: str) -> list[str]:
+def _dataset_languages(value: Any, dataset: DatasetSpec, registry: Registry, where: str) -> list[str]:
     if value is None:
-        raise ConfigError(f"{where} missing languages (a list, or 'all')")
+        raise ConfigError(f"{where} missing languages (a list, 'all', 'selected' or 'downloaded')")
     if value == "all":
         return list(dataset.languages)
+    if value == "selected":
+        if registry.selected_languages is None:
+            raise ConfigError(
+                f"{where}: languages: selected needs configs/{SELECTED_LANGUAGES_FILE}; run scripts/check_languages.py"
+            )
+        return [lang for lang in registry.selected_languages if lang in dataset.languages]
+    if value == "downloaded":
+        return [lang for lang in dataset.languages if (dataset.lang_dir(lang) / f"{dataset.split}.tsv").is_file()]
     return [str(lang) for lang in _as_list(value, f"{where}.languages")]
 
 
@@ -448,10 +480,11 @@ def _parse_run(
     runner = _parse_runner(merged.get("runner", "cli"), where)
     batch_size = _parse_batch_size(merged.get("batch_size", 16), where)
     max_samples = _optional_int(merged.get("max_samples"))
+    seed = int(merged.get("seed", DEFAULT_SEED))
     output_dir = Path(merged.get("output_dir") or DEFAULT_OUTPUT_DIR)
     options = backend.options.merged(defaults.get("options")).merged(run.get("options"))
     lang_override = _string_dict(run.get("lang_override"))
-    dataset_langs = _dataset_languages(merged.get("languages"), dataset, where)
+    dataset_langs = _dataset_languages(merged.get("languages"), dataset, registry, where)
     models = _run_models(run, where)
 
     return RunSettings(
@@ -461,6 +494,7 @@ def _parse_run(
         runner=runner,
         batch_size=batch_size,
         max_samples=max_samples,
+        seed=seed,
         output_dir=output_dir,
         options=options,
         lang_override=lang_override,
@@ -500,6 +534,7 @@ def _expand_run(settings: RunSettings, registry: Registry) -> Expansion:
                     runner=settings.runner,
                     batch_size=settings.batch_size,
                     max_samples=settings.max_samples,
+                    seed=settings.seed,
                     output_dir=settings.output_dir,
                 )
             )

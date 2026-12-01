@@ -12,3 +12,5 @@ __pycache__/
 # Locally quantized models
 /models/
 results
+# Common Voice archives and extracts (scripts/download_cv.py)
+/data/

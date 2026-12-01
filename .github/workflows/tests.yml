@@ -5,8 +5,7 @@ on:
     branches: [main]
 
 env:
-  CRISPASR_REF: v0.8.55          # CrispASR version built by build_binary.sh; bump to upgrade
-  BUILD_TARGET: crispasr-cli crispasr-lib
+  CRISPASR_REF: v0.8.55          # keep in sync with the default in build_binary.sh
 
 jobs:
   tests:
@@ -26,7 +25,7 @@ jobs:
           path: |
             CrispASR
             bin
-          key: crispasr-${{ runner.os }}-${{ env.CRISPASR_REF }}-cli-lib-${{ hashFiles('build_binary.sh') }}
+          key: crispasr-${{ runner.os }}-${{ env.CRISPASR_REF }}-${{ hashFiles('build_binary.sh') }}
 
       - name: Build crispasr
         run: ./build_binary.sh

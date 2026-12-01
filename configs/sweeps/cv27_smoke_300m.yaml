@@ -1,0 +1,20 @@
+# Smoke test: 5 clips per downloaded language on the smallest quant (Q2_K) of omniASR-CTC-300M
+# and omniASR-LLM-300M. Same clips as the paper sweeps (the first 5 of their 150).
+#
+#   scripts/make_models.sh --size 300M
+#   uv run edge-speech-eval --sweep configs/sweeps/cv27_smoke_300m.yaml
+#   uv run edge-speech-analyze --results-dir results/smoke-300m
+defaults:
+  dataset: cv27
+  languages: downloaded
+  max_samples: 5
+  seed: 2027
+  runner: session
+  output_dir: results/smoke-300m
+  options: {threads: 4}
+
+runs:
+  - backend: omniasr
+    models: [{path: models/omniasr-ctc-300m-q2_k.gguf}]
+  - backend: omniasr-llm
+    models: [{path: models/omniasr-llm-300m-q2_k.gguf}]

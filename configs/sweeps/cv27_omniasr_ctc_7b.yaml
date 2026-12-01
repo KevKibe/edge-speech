@@ -1,0 +1,27 @@
+# omniASR-CTC-7B at F16 (baseline), Q8_0, Q5_K, Q4_K, Q3_K and Q2_K on Common Voice 27.0, CPU only.
+#
+# Models: scripts/make_models.sh (ctc). Languages: configs/languages_selected.yaml
+# (scripts/check_languages.py: at least 300 test clips). 150 clips per language, a fixed-seed
+# random sample of the test split; the chosen clip ids are written next to the results.
+# The session runner loads each model once and times every clip on its own (p50/p90 latency,
+# model load time); peak RSS comes from one crispasr CLI process per job.
+#
+#   uv run edge-speech-eval --sweep configs/sweeps/cv27_omniasr_ctc_7b.yaml --dry-run
+#   uv run edge-speech-eval --sweep configs/sweeps/cv27_omniasr_ctc_7b.yaml
+defaults:
+  dataset: cv27
+  languages: selected
+  max_samples: 150
+  seed: 2027
+  runner: session
+  options: {threads: 4}   # set to the benchmark machine's physical core count, then keep fixed
+
+runs:
+  - backend: omniasr
+    models:
+      - path: models/omniasr-ctc-7b-f16.gguf
+      - path: models/omniasr-ctc-7b-q8_0.gguf
+      - path: models/omniasr-ctc-7b-q5_k.gguf
+      - path: models/omniasr-ctc-7b-q4_k.gguf
+      - path: models/omniasr-ctc-7b-q3_k.gguf
+      - path: models/omniasr-ctc-7b-q2_k.gguf

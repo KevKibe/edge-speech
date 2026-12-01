@@ -7,6 +7,11 @@
 * ``SessionTranscriber`` uses the ``crispasr`` Python bindings: the model loads
   once per job, before timing, and each utterance is timed individually, so
   timings measure inference only.
+
+Both run on CPU unless ``options.gpu`` is set. The CLI is also told not to load
+crispasr's optional helper models: no separate language-ID model
+(``--lid-backend off``) and no punctuation restorer (``--punc-model none``, which
+crispasr otherwise switches on for CTC backends such as omniasr).
 """
 
 from __future__ import annotations
@@ -16,7 +21,9 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -62,11 +69,58 @@ class TranscriberError(RuntimeError):
     pass
 
 
+@dataclass
+class ProcessResult:
+    returncode: int
+    stdout: str
+    stderr: str
+    peak_rss_bytes: int | None
+
+
+def _rss_bytes(ru_maxrss: int) -> int:
+    # getrusage reports bytes on macOS and kilobytes on Linux.
+    return ru_maxrss if sys.platform == "darwin" else ru_maxrss * 1024
+
+
+def run_measured(command: list[str], env: dict[str, str], timeout: float | None) -> ProcessResult:
+    """Run a process and report its own peak RSS (os.wait4), not that of earlier children."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        process = subprocess.Popen(command, stdout=out, stderr=err, env=env)
+        timed_out = threading.Event()
+
+        def kill() -> None:
+            timed_out.set()
+            process.kill()
+
+        timer = threading.Timer(timeout, kill) if timeout else None
+        if timer:
+            timer.start()
+        try:
+            _, status, rusage = os.wait4(process.pid, 0)
+        finally:
+            if timer:
+                timer.cancel()
+        process.returncode = os.waitstatus_to_exitcode(status)  # reaped; stop Popen waiting again
+        if timed_out.is_set():
+            raise subprocess.TimeoutExpired(command, timeout or 0)
+        out.seek(0)
+        err.seek(0)
+        return ProcessResult(
+            returncode=process.returncode,
+            stdout=out.read().decode("utf-8", errors="replace"),
+            stderr=err.read().decode("utf-8", errors="replace"),
+            peak_rss_bytes=_rss_bytes(rusage.ru_maxrss),
+        )
+
+
 class MalformedOutput(ValueError):
     pass
 
 
 class Transcriber(ABC):
+    peak_rss_bytes: int | None = None  # largest crispasr process seen so far (cli runner)
+    model_load_s: float | None = None  # session runner: time to open the model
+
     def __enter__(self) -> Transcriber:
         return self
 
@@ -168,7 +222,7 @@ def _write_wavs(batch: Sequence[Utterance], directory: Path) -> tuple[list[Path]
     output_prefixes = []
     for number, utterance in enumerate(batch):
         wav_path = directory / f"{number:05d}.wav"
-        sf.write(wav_path, utterance.audio, utterance.sampling_rate, subtype="PCM_16")
+        sf.write(wav_path, utterance.audio, utterance.sampling_rate, subtype="FLOAT")
         wav_paths.append(wav_path)
         output_prefixes.append(directory / f"{number:05d}")
     return wav_paths, output_prefixes
@@ -190,7 +244,7 @@ def _read_transcript(
     output_prefix: Path,
     latency: float,
     latency_method: str,
-    process: subprocess.CompletedProcess[str],
+    process: ProcessResult,
 ) -> Transcript:
     output_json = output_prefix.with_suffix(".json")
     if not output_json.is_file():
@@ -253,7 +307,9 @@ class CliTranscriber(Transcriber):
         command = [str(self.crisp_bin), "--backend", self.backend, *self.model_args]
         if self.language is not None:
             command += ["-l", self.language]
-        command += ["-oj", "-np"]
+        command += ["-oj", "-np", "--lid-backend", "off", "--punc-model", "none"]
+        if not self.options.gpu:
+            command.append("-ng")
         if self.options.threads:
             command += ["-t", str(self.options.threads)]
         if self.options.vad:
@@ -265,11 +321,9 @@ class CliTranscriber(Transcriber):
             command += ["-f", str(input_path), "-of", str(output_prefix)]
         return command
 
-    def _run(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+    def _run(self, command: list[str]) -> ProcessResult:
         try:
-            return subprocess.run(
-                command, capture_output=True, text=True, env=self.env, timeout=self.timeout, check=False
-            )
+            result = run_measured(command, self.env, self.timeout)
         except OSError as exc:
             if exc.errno == errno.ENOEXEC:
                 raise TranscriberError(
@@ -277,6 +331,9 @@ class CliTranscriber(Transcriber):
                     "rebuild it on this machine with ./build_binary.sh"
                 ) from exc
             raise TranscriberError(f"could not execute {self.crisp_bin}: {exc}") from exc
+        if result.peak_rss_bytes is not None:
+            self.peak_rss_bytes = max(self.peak_rss_bytes or 0, result.peak_rss_bytes)
+        return result
 
     def transcribe_batch(self, batch: Sequence[Utterance]) -> list[Transcript]:
         if not batch:
@@ -338,15 +395,17 @@ class SessionTranscriber(Transcriber):
         self.language = language
         self.model_path = model_path
 
-        session_kwargs: dict[str, Any] = {"backend": backend}
+        session_kwargs: dict[str, Any] = {"backend": backend, "use_gpu": options.gpu}
         if lib_path:
             session_kwargs["lib_path"] = lib_path
         if options.threads:
             session_kwargs["n_threads"] = options.threads
+        start = time.perf_counter()
         try:
             self._session = session_factory(model_path, **session_kwargs)
         except Exception as exc:
             raise TranscriberError(f"could not open session for {model_path}: {exc}") from exc
+        self.model_load_s = time.perf_counter() - start
 
     def _transcribe_one(self, utterance: Utterance) -> Transcript:
         start = time.perf_counter()
