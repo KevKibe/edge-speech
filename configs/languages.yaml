@@ -5,7 +5,7 @@
 # English as a control.
 #
 #   name:            human-readable name
-#   iso1:            ISO 639-1 code (what whisper takes via -l); null if none exists
+#   iso1:            ISO 639-1 code; null if none exists
 #   omni_code:       ISO 639-3 + script, as omniASR takes it; checked against
 #                    omnilingual-asr's per-language 7B results table
 #   space_delimited: false for scripts written without spaces between words (CER becomes the

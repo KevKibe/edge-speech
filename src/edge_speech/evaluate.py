@@ -508,7 +508,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = p.add_argument_group("what to run (a sweep file, or one ad-hoc run)")
     src.add_argument("--sweep", type=Path, help="YAML sweep file (see configs/sweeps/)")
-    src.add_argument("--backend", help="CrispASR backend: whisper, omniasr or omniasr-llm")
+    src.add_argument("--backend", help="CrispASR backend: omniasr or omniasr-llm")
     src.add_argument("--model", action="append", help="hf:owner/repo:file | path (repeatable)")
     src.add_argument("--dataset", default="cv27", help="dataset key in configs/datasets.yaml")
     src.add_argument("--languages", nargs="+", help="Common Voice locales, or 'all'")

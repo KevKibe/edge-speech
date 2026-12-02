@@ -4,7 +4,7 @@
 
 bits_per_weight = file size × 8 / parameter count, so metadata and any tensors kept at
 higher precision (norms, biases, embeddings) count against it. Files that aren't GGUF
-(e.g. whisper.cpp's legacy ggml .bin) report only their size.
+report only their size.
 """
 
 from __future__ import annotations

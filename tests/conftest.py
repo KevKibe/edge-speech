@@ -12,10 +12,6 @@ CRISP_BIN = REPO / "bin" / "crispasr"
 LIB_PATH = REPO / "CrispASR" / "build" / "src" / ("libcrispasr.dylib" if sys.platform == "darwin" else "libcrispasr.so")
 AUDIO_FILE = Path(__file__).parent / "data" / "jfk.wav"
 
-WHISPER_REPO = "ggerganov/whisper.cpp"
-WHISPER_FILE = "ggml-tiny.en.bin"
-WHISPER_HF_MODEL = f"hf:{WHISPER_REPO}:{WHISPER_FILE}"
-
 
 @pytest.fixture(scope="session", autouse=True)
 def _crispasr_build() -> None:

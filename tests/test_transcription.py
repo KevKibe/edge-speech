@@ -1,4 +1,4 @@
-"""Transcribe tests/data/jfk.wav through each runner with whisper tiny.en and the smallest omniASR models."""
+"""Transcribe tests/data/jfk.wav through each runner with the smallest omniASR models."""
 
 import pytest
 import soundfile as sf
@@ -10,7 +10,6 @@ from edge_speech.runners import CliTranscriber, SessionTranscriber, Utterance, m
 
 # backend, language code, Hugging Face repo, file
 MODELS = {
-    "whisper-tiny.en": ("whisper", "en", "ggerganov/whisper.cpp", "ggml-tiny.en.bin"),
     "omniasr-ctc-300m": ("omniasr", "eng_Latn", "cstr/omniASR-CTC-300M-v2-GGUF", "omniasr-ctc-300m-v2-q4_k.gguf"),
     "omniasr-llm-300m": ("omniasr-llm", "eng_Latn", "cstr/omniasr-llm-300m-v2-GGUF", "omniasr-llm-300m-v2-q4_k.gguf"),
 }

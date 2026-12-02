@@ -145,7 +145,7 @@ omniASR-LLM conditions on the language, and two codes are not in its `supported_
 | File | Purpose |
 |---|---|
 | [configs/languages.yaml](configs/languages.yaml) | Common Voice locale → name, ISO 639-1, omniASR code, space-delimited |
-| [configs/backends.yaml](configs/backends.yaml) | `whisper`, `omniasr` (CTC), `omniasr-llm`: language code style, aliases, default options |
+| [configs/backends.yaml](configs/backends.yaml) | `omniasr` (CTC) and `omniasr-llm`: language code style, aliases, default options |
 | [configs/datasets.yaml](configs/datasets.yaml) | dataset adapters (`cv27`: local Common Voice extract in `data/cv27/`) |
 | `configs/languages_selected.yaml` | written by `scripts/check_languages.py`; used by `languages: selected` |
 | [configs/sweeps/](configs/sweeps/) | what to run: the two 7B sweeps and the 7B/300M smoke sweeps |
@@ -180,18 +180,52 @@ words or characters.
 
 ## Tests
 
+Every test uses the real crispasr build and real omniASR models; nothing is faked, and a missing
+build fails the suite (it never skips). The first run downloads about 2 GB of models from
+Hugging Face (`cstr/omniASR-CTC-300M-v2-GGUF`, `cstr/omniasr-llm-300m-v2-GGUF`); later runs
+use the cache.
+
+Steps:
+
 ```bash
+# 1. Once: build the pinned CrispASR and install the Python bindings
+uv sync --group dev
+./build_binary.sh
+uv pip install -e CrispASR/python     # re-run this after any `uv sync`, which removes it
+
+# 2. Every run: point the session runner at the library, then run the suite (~5 min)
+export CRISPASR_LIB_PATH=$PWD/CrispASR/build/src/libcrispasr.dylib   # .so on Linux
 uv run pytest -s
+
+# Quicker subsets
+uv run pytest tests/test_configs_and_results.py   # sweep dry-runs only (seconds, no models)
+uv run pytest tests/test_pipeline.py -s           # end-to-end on the Common Voice fixture
+uv run pytest --cov=edge_speech --cov-report=term-missing   # with line coverage
 ```
 
-The tests use the real crispasr build and a real model; nothing is faked, and a missing build
-fails the suite.
+What each file covers:
 
-- [tests/test_transcription.py](tests/test_transcription.py) transcribes
-  [tests/data/jfk.wav](tests/data/jfk.wav) through each runner with whisper `ggml-tiny.en` and
-  the smallest omniASR models (CTC-300M and LLM-300M, Q4_K GGUFs from `cstr/` on Hugging Face).
-- [tests/test_configs_and_results.py](tests/test_configs_and_results.py) dry-runs every sweep in
+- [tests/test_transcription.py](tests/test_transcription.py): transcribes
+  [tests/data/jfk.wav](tests/data/jfk.wav) with omniASR-CTC-300M and omniASR-LLM-300M (Q4_K)
+  through both runners (`cli`, `session`), on CPU.
+- [tests/test_pipeline.py](tests/test_pipeline.py): the paper pipeline end to end on
+  [tests/data/cv27/](tests/data/cv27/), a three-clip Common Voice-format fixture (48 kHz MP3s
+  cut from jfk.wav, so decoding and resampling run):
+  - the fixed-seed sample is reproducible, smaller samples are prefixes of larger ones, and a
+    split smaller than the cap is used whole;
+  - `scripts/check_languages.py` writes `languages_selected.yaml`;
+  - `scripts/download_cv.py --status` runs without an API key;
+  - `edge-speech-eval` runs omniASR-CTC-300M at F16 and Q4_K (session) and Q4_K (cli), writes
+    records, summaries with peak RSS and bits per weight, and the clip list; a second run
+    resumes with nothing to do; `edge-speech-analyze` writes the summary CSV and the
+    model × level × language table, with Q4_K paired against its F16 baseline.
+- [tests/test_configs_and_results.py](tests/test_configs_and_results.py): dry-runs every sweep in
   `configs/sweeps/`.
+
+Not covered by the suite: downloading from the Mozilla Data Collective (needs your API key and
+uses the daily quota; check it with a one-language run such as
+`uv run scripts/download_cv.py --languages zgh`, 44 MB) and `scripts/make_models.sh` (multi-GB;
+check it with `scripts/make_models.sh --size 300M ctc`, a 1.3 GB checkpoint).
 
 GitHub Actions ([.github/workflows/tests.yml](.github/workflows/tests.yml)) builds the pinned
 crispasr and runs the suite on Python 3.12.

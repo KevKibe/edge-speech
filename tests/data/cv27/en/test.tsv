@@ -1,0 +1,4 @@
+client_id	path	sentence_id	sentence	sentence_domain	up_votes	down_votes	age	gender	accents	variant	locale	segment
+c	common_voice_en_00000001.mp3	s	And so my fellow Americans, ask not what your country can do for you; ask what you can do for your country.		2	0					en	
+c	common_voice_en_00000002.mp3	s	And so my fellow Americans, ask not what your country can do for you.		2	0					en	
+c	common_voice_en_00000003.mp3	s	Ask what you can do for your country.		2	0					en	
