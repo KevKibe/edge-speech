@@ -2,10 +2,10 @@
 # and omniASR-LLM-7B. Same clips as the paper sweeps (the first 5 of their 150).
 #
 #   scripts/make_models.sh
-#   uv run edge-speech-eval --sweep configs/sweeps/cv27_smoke_7b.yaml
+#   uv run edge-speech-eval --sweep configs/sweeps/cv23_smoke_7b.yaml
 #   uv run edge-speech-analyze --results-dir results/smoke-7b
 defaults:
-  dataset: cv27
+  dataset: cv23
   languages: downloaded
   max_samples: 5
   seed: 2027
