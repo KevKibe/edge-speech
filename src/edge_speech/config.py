@@ -476,7 +476,7 @@ def _parse_run(
         raise ConfigError(f"{where} missing backend")
 
     backend = registry.backend(str(merged["backend"]))
-    dataset = registry.dataset(str(merged.get("dataset", "cv27")))
+    dataset = registry.dataset(str(merged.get("dataset", "cv23")))
     runner = _parse_runner(merged.get("runner", "cli"), where)
     batch_size = _parse_batch_size(merged.get("batch_size", 16), where)
     max_samples = _optional_int(merged.get("max_samples"))

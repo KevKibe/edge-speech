@@ -6,11 +6,11 @@
 #   text_column:  reference transcript column
 #   languages:    locales the dataset has; omit = every language in languages.yaml
 
-cv27:
-  # Common Voice Scripted Speech 27.0, from the Mozilla Data Collective
-  # (scripts/download_cv.py extracts each locale to data/cv27/{locale}/).
+cv23:
+  # Common Voice Scripted Speech 23.0, from the Mozilla Data Collective
+  # (scripts/download_cv.py extracts each locale to data/cv23/{locale}/).
   # MP3 clips are decoded and resampled to 16 kHz mono.
-  adapter: cv27
-  root: data/cv27
+  adapter: cv23
+  root: data/cv23
   split: test
   text_column: sentence

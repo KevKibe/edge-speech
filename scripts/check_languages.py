@@ -1,4 +1,4 @@
-"""Report Common Voice 27.0 test clips and hours per language and keep the usable ones.
+"""Report Common Voice 23.0 test clips and hours per language and keep the usable ones.
 
     uv run scripts/check_languages.py                  # writes configs/languages_selected.yaml
     uv run scripts/check_languages.py --min-clips 300 --dry-run
@@ -53,7 +53,7 @@ def split_hours(lang_dir: Path, clips: list[str]) -> float:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--min-clips", type=int, default=DEFAULT_MIN_CLIPS)
-    p.add_argument("--dataset", default="cv27")
+    p.add_argument("--dataset", default="cv23")
     p.add_argument("--registry-dir", type=Path, default=DEFAULT_REGISTRY_DIR)
     p.add_argument("--dry-run", action="store_true", help="print the report without writing the YAML")
     args = p.parse_args(argv)

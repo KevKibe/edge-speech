@@ -1,4 +1,4 @@
-"""Download Common Voice Scripted Speech 27.0 from the Mozilla Data Collective (MDC).
+"""Download Common Voice Scripted Speech 23.0 from the Mozilla Data Collective (MDC).
 
     uv run scripts/download_cv.py --languages sw ha yo   # today's batch
     uv run scripts/download_cv.py                        # every language in configs/languages.yaml
@@ -6,10 +6,10 @@
 
 Needs MDC_API_KEY in .env (create one at https://mozilladatacollective.com/profile/credentials).
 
-For each locale: find the dataset named "Common Voice Scripted Speech 27.0 - <Language>" (GET
+For each locale: find the dataset named "Common Voice Scripted Speech 23.0 - <Language>" (GET
 /api/datasets, filtered by locale), ask for a presigned URL (POST /api/datasets/{id}/download),
-stream it to data/cv27/archives/ (resuming with HTTP Range, and asking for a fresh URL when one
-expires), verify the SHA-256 checksum, and extract it to data/cv27/{locale}/.
+stream it to data/cv23/archives/ (resuming with HTTP Range, and asking for a fresh URL when one
+expires), verify the SHA-256 checksum, and extract it to data/cv23/{locale}/.
 
 Limits:
 - MDC allows 7 dataset downloads per day per organization, reset at midnight UTC. On HTTP 429
@@ -42,9 +42,9 @@ from dotenv import load_dotenv
 from edge_speech.config import REPO_ROOT, load_registry
 
 API = "https://mozilladatacollective.com/api"
-DATASET_PREFIX = "Common Voice Scripted Speech 27.0"
+DATASET_PREFIX = "Common Voice Scripted Speech 23.0"
 DAILY_LIMIT = 7
-DATA_ROOT = REPO_ROOT / "data" / "cv27"
+DATA_ROOT = REPO_ROOT / "data" / "cv23"
 ARCHIVES = DATA_ROOT / "archives"
 COMPLETE_MARKER = ".complete"
 CHUNK = 8 * 1024 * 1024
