@@ -1,0 +1,29 @@
+# omniASR-LLM-300M at F16 (baseline), Q8_0, Q5_K, Q4_K, Q3_K and Q2_K on Common Voice 23.0, CPU only.
+#
+# Models: scripts/make_models.sh --size 300M llm. Languages: configs/languages_selected.yaml
+# (scripts/check_languages.py: at least 300 test clips). 150 clips per language, a fixed-seed
+# random sample of the test split; the chosen clip ids are written next to the results.
+# The session runner loads each model once and times every clip on its own (p50/p90 latency,
+# model load time); peak RSS comes from one crispasr CLI process per job.
+# Language conditioning: Twi uses aka_Latn and Tamazight runs without a code, which CrispASR
+# v0.8.55 turns into eng_Latn conditioning (see configs/backends.yaml).
+#
+#   uv run edge-speech-eval --sweep configs/sweeps/cv23_omniasr_llm_300m.yaml --dry-run
+#   uv run edge-speech-eval --sweep configs/sweeps/cv23_omniasr_llm_300m.yaml
+defaults:
+  dataset: cv23
+  languages: selected
+  max_samples: 150
+  seed: 2027
+  runner: session
+  options: {threads: 4}   # set to the benchmark machine's physical core count, then keep fixed
+
+runs:
+  - backend: omniasr-llm
+    models:
+      - path: models/omniasr-llm-300m-f16.gguf
+      - path: models/omniasr-llm-300m-q8_0.gguf
+      - path: models/omniasr-llm-300m-q5_k.gguf
+      - path: models/omniasr-llm-300m-q4_k.gguf
+      - path: models/omniasr-llm-300m-q3_k.gguf
+      - path: models/omniasr-llm-300m-q2_k.gguf

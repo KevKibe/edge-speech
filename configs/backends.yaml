@@ -27,3 +27,15 @@ omniasr-llm:
     tw: aka_Latn   # twi_Latn is not in supported_langs; Twi is a variety of Akan
     zgh: null      # zgh_Tfng is not in supported_langs. With no code, CrispASR v0.8.55
                    # conditions on eng_Latn (it has no language-free path): see README.
+
+omniasr-llm-zs:
+  # omniASR-LLM-7B-ZS, the zero-shot model. It is trained to condition on a few audio/text
+  # example pairs from the target language; CrispASR v0.8.55 has no way to pass them, so it
+  # runs on the audio alone. Its own backend keeps its results apart from omniasr-llm.
+  # The code is passed so crispasr doesn't load a language-ID model; the runtime only uses it
+  # if the checkpoint has language embeddings.
+  lang_style: omni_code
+  languages: null
+  lang_aliases:
+    tw: aka_Latn
+    zgh: null

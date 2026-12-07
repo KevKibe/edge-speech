@@ -9,7 +9,7 @@ Each job is one **dataset × language × backend × model** combination. Everyth
 
 | | |
 |---|---|
-| Models | omniASR-CTC-7B, omniASR-LLM-7B (facebook checkpoints → GGUF with CrispASR's converters) |
+| Models | omniASR-CTC and omniASR-LLM at 300M, 1B, 3B and 7B, plus omniASR-LLM-7B-ZS (facebook checkpoints → GGUF with CrispASR's converters) |
 | Levels | F16 (baseline), Q8_0, Q5_K, Q4_K, Q3_K, Q2_K (`crispasr-quantize`) |
 | Data | Common Voice Scripted Speech 23.0 test split, from the Mozilla Data Collective |
 | Sample | 150 clips per language, fixed-seed random sample (seed 2027), whole split if smaller |
@@ -18,8 +18,8 @@ Each job is one **dataset × language × backend × model** combination. Everyth
 
 ## Reproduce the paper
 
-Needs about 30 GB of RAM to convert the 7B checkpoints (they load whole), roughly 120 GB of disk
-for the models and up to ~220 GB for all Common Voice archives (English alone is 95 GB,
+Needs about 30 GB of RAM to convert the 7B checkpoints (they load whole), roughly 180 GB of disk
+for the three 7B models (more with every size: delete each size's models once its runs are done) and up to ~220 GB for all Common Voice archives (English alone is 95 GB,
 Kinyarwanda 61 GB, Swahili 22 GB, Kabyle 19 GB; pass `--delete-archives` to keep only the
 extracted clips).
 
@@ -42,15 +42,16 @@ uv run scripts/download_cv.py --languages yo zu en
 uv run scripts/check_languages.py
 
 # 4. Models: download, convert to F16 GGUF, quantize; logs size and bits/weight to models/models.tsv
-scripts/make_models.sh --delete-source
+#    (default: the three 7B models; --size 300M|1B|3B|7B, a comma list, or all)
+scripts/make_models.sh --size all --delete-source
 
 # 5. Smoke test: 5 clips per downloaded language on Q2_K of each model
 uv run edge-speech-eval --sweep configs/sweeps/cv23_smoke_7b.yaml
 uv run edge-speech-analyze --results-dir results/smoke-7b
 
 # 6. The paper runs (resumable; re-run the same command after an interruption)
-uv run edge-speech-eval --sweep configs/sweeps/cv23_omniasr_ctc_7b.yaml
-uv run edge-speech-eval --sweep configs/sweeps/cv23_omniasr_llm_7b.yaml
+#    One sweep per model: cv23_omniasr_{ctc,llm}_{300m,1b,3b,7b}.yaml and cv23_omniasr_llm_7b_zs.yaml
+for sweep in configs/sweeps/cv23_omniasr_*.yaml; do uv run edge-speech-eval --sweep "$sweep"; done
 
 # 7. Tables and plots -> results/summary.csv, results/table_model_level_language.{csv,md}, results/plots/
 uv run edge-speech-analyze
@@ -63,7 +64,8 @@ partial download, which resumes with HTTP Range next time) and prints how many l
 left. Languages whose terms haven't been accepted are listed and skipped.
 
 Before the 7B runs, the same pipeline can be checked end to end on the 300M models:
-`scripts/make_models.sh --size 300M`, then the `cv23_smoke_300m.yaml` sweep.
+`scripts/make_models.sh --size 300M`, then the `cv23_smoke_300m.yaml` sweep
+(`cv23_smoke_1b.yaml` and `cv23_smoke_3b.yaml` do the same for 1B and 3B).
 
 ## Languages
 
@@ -103,6 +105,10 @@ omniASR-LLM conditions on the language, and two codes are not in its `supported_
 - **Twi** runs with `aka_Latn` (Akan).
 - **Tamazight** runs without a language code. CrispASR v0.8.55 has no language-free decoding
   path: with no code it conditions on `eng_Latn`. Read Tamazight LLM results with that in mind.
+
+**omniASR-LLM-7B-ZS** (backend `omniasr-llm-zs`) is the zero-shot model, trained to condition on
+a few audio/text example pairs from the target language. CrispASR v0.8.55 cannot pass those
+examples, so it runs on the audio alone, which is not how the model is meant to be used.
 
 ## How it is measured
 
@@ -145,10 +151,10 @@ omniASR-LLM conditions on the language, and two codes are not in its `supported_
 | File | Purpose |
 |---|---|
 | [configs/languages.yaml](configs/languages.yaml) | Common Voice locale → name, ISO 639-1, omniASR code, space-delimited |
-| [configs/backends.yaml](configs/backends.yaml) | `omniasr` (CTC) and `omniasr-llm`: language code style, aliases, default options |
+| [configs/backends.yaml](configs/backends.yaml) | `omniasr` (CTC), `omniasr-llm` and `omniasr-llm-zs`: language code style, aliases, default options |
 | [configs/datasets.yaml](configs/datasets.yaml) | dataset adapters (`cv23`: local Common Voice extract in `data/cv23/`) |
 | `configs/languages_selected.yaml` | written by `scripts/check_languages.py`; used by `languages: selected` |
-| [configs/sweeps/](configs/sweeps/) | what to run: the two 7B sweeps and the 7B/300M smoke sweeps |
+| [configs/sweeps/](configs/sweeps/) | what to run: one sweep per model (9) and a smoke sweep per size |
 
 Sweep `languages:` takes a list of locales, `all`, `selected` (the 300-clip rule) or
 `downloaded` (whatever is in `data/cv23/`).

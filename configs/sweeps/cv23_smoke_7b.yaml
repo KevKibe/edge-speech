@@ -1,5 +1,5 @@
-# Smoke test: 5 clips per downloaded language on the smallest quant (Q2_K) of omniASR-CTC-7B
-# and omniASR-LLM-7B. Same clips as the paper sweeps (the first 5 of their 150).
+# Smoke test: 5 clips per downloaded language on the smallest quant (Q2_K) of omniASR-CTC-7B,
+# omniASR-LLM-7B and omniASR-LLM-7B-ZS. Same clips as the paper sweeps (the first 5 of their 150).
 #
 #   scripts/make_models.sh
 #   uv run edge-speech-eval --sweep configs/sweeps/cv23_smoke_7b.yaml
@@ -18,3 +18,5 @@ runs:
     models: [{path: models/omniasr-ctc-7b-q2_k.gguf}]
   - backend: omniasr-llm
     models: [{path: models/omniasr-llm-7b-q2_k.gguf}]
+  - backend: omniasr-llm-zs
+    models: [{path: models/omniasr-llm-7b-zs-q2_k.gguf}]
