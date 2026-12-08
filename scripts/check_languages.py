@@ -22,7 +22,7 @@ import yaml
 from edge_speech.config import DEFAULT_REGISTRY_DIR, SELECTED_LANGUAGES_FILE, load_registry
 from edge_speech.data import read_tsv, split_clips
 
-DEFAULT_MIN_CLIPS = 300
+DEFAULT_MIN_CLIPS = 50
 
 
 def _durations_ms(lang_dir: Path) -> dict[str, float]:
