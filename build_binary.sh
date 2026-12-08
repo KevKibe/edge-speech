@@ -36,12 +36,57 @@ if [[ $# -gt 0 ]]; then
 	exit 1
 fi
 
-for command_name in git cmake; do
-	if ! command -v "$command_name" >/dev/null 2>&1; then
-		echo "$command_name is required to build CrispASR." >&2
+if ! command -v git >/dev/null 2>&1; then
+	echo "git is required to build CrispASR." >&2
+	exit 1
+fi
+
+# CrispASR sets custom properties on INTERFACE library targets, which CMake < 3.19 rejects
+# ("INTERFACE_LIBRARY targets may only have whitelisted properties"). If the system CMake is
+# missing or too old, fetch an official Kitware build into .tools/ and use that instead.
+MIN_CMAKE_VERSION="3.19"
+LOCAL_CMAKE_VERSION="3.31.6"
+LOCAL_CMAKE_ROOT=".tools/cmake-$LOCAL_CMAKE_VERSION"
+
+cmake_is_recent() {
+	local version
+	version="$("$1" --version 2>/dev/null | head -n1 | awk '{print $3}')" || return 1
+	[[ -n "$version" ]] || return 1
+	[[ "$(printf '%s\n' "$MIN_CMAKE_VERSION" "$version" | sort -V | head -n1)" == "$MIN_CMAKE_VERSION" ]]
+}
+
+CMAKE="cmake"
+if ! command -v cmake >/dev/null 2>&1 || ! cmake_is_recent cmake; then
+	if [[ -x "$LOCAL_CMAKE_ROOT/bin/cmake" ]] && cmake_is_recent "$LOCAL_CMAKE_ROOT/bin/cmake"; then
+		CMAKE="$LOCAL_CMAKE_ROOT/bin/cmake"
+	elif [[ "$(uname -s)" == "Linux" ]]; then
+		case "$(uname -m)" in
+		x86_64 | amd64) cmake_arch="x86_64" ;;
+		aarch64 | arm64) cmake_arch="aarch64" ;;
+		*)
+			echo "CMake >= $MIN_CMAKE_VERSION is required; no prebuilt CMake for $(uname -m)." >&2
+			exit 1
+			;;
+		esac
+		cmake_pkg="cmake-$LOCAL_CMAKE_VERSION-linux-$cmake_arch"
+		cmake_url="https://github.com/Kitware/CMake/releases/download/v$LOCAL_CMAKE_VERSION/$cmake_pkg.tar.gz"
+		echo "[cmake] System CMake missing or older than $MIN_CMAKE_VERSION; downloading $LOCAL_CMAKE_VERSION"
+		mkdir -p "$LOCAL_CMAKE_ROOT"
+		if command -v curl >/dev/null 2>&1; then
+			curl -fsSL "$cmake_url" | tar -xz --strip-components=1 -C "$LOCAL_CMAKE_ROOT"
+		elif command -v wget >/dev/null 2>&1; then
+			wget -qO- "$cmake_url" | tar -xz --strip-components=1 -C "$LOCAL_CMAKE_ROOT"
+		else
+			echo "curl or wget is needed to download CMake $LOCAL_CMAKE_VERSION." >&2
+			exit 1
+		fi
+		CMAKE="$LOCAL_CMAKE_ROOT/bin/cmake"
+	else
+		echo "CMake >= $MIN_CMAKE_VERSION is required to build CrispASR (e.g. brew install cmake)." >&2
 		exit 1
 	fi
-done
+fi
+echo "[cmake] Using $("$CMAKE" --version | head -n1) ($CMAKE)"
 
 if [[ -e "$SOURCE_DIR" ]]; then
 	if [[ ! -e "$SOURCE_DIR/.git" ]]; then
@@ -75,14 +120,14 @@ fi
 echo "[configure] $SOURCE_DIR/build"
 # Tests are not needed for the targets built here, and CrispASR's tests/CMakeLists.txt fails to
 # configure on CMake < 3.19 (custom property on an INTERFACE target).
-cmake -S "$SOURCE_DIR" -B "$SOURCE_DIR/build" -DCMAKE_BUILD_TYPE=Release -DCRISPASR_BUILD_TESTS=OFF
+"$CMAKE" -S "$SOURCE_DIR" -B "$SOURCE_DIR/build" -DCMAKE_BUILD_TYPE=Release -DCRISPASR_BUILD_TESTS=OFF
 target_args=()
 if [[ -n "${BUILD_TARGET:-}" ]]; then
 	read -ra targets <<<"$BUILD_TARGET"
 	target_args=(--target "${targets[@]}" "$QUANTIZE_BIN_NAME")
 fi
 echo "[build] CrispASR with $jobs jobs ${BUILD_TARGET:+(target: $BUILD_TARGET)}"
-cmake --build "$SOURCE_DIR/build" --parallel "$jobs" ${target_args[@]+"${target_args[@]}"}
+"$CMAKE" --build "$SOURCE_DIR/build" --parallel "$jobs" ${target_args[@]+"${target_args[@]}"}
 
 source_bin="$SOURCE_DIR/build/bin/$FINAL_BIN_NAME"
 if [[ ! -f "$source_bin" && -f "$source_bin.exe" ]]; then

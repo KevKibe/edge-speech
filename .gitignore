@@ -13,3 +13,6 @@ __pycache__/
 /models/
 # Common Voice archives and extracts (scripts/download_cv.py)
 /data/
+
+# CMake fetched by build_binary.sh when the system one is too old
+/.tools/
