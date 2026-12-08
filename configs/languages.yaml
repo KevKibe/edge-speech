@@ -2,7 +2,7 @@
 #
 # The 23 languages are the Common Voice 23.0 languages of PazaBench (arXiv 2611.31578), taken
 # from the space's paper-era source (microsoft/paza-bench @ 7a31ba6, src/about.py), plus
-# English as a control.
+# English as a control. We evaluate on Common Voice Scripted Speech 27.0 (Mozilla Data Collective).
 #
 #   name:            human-readable name
 #   iso1:            ISO 639-1 code; null if none exists

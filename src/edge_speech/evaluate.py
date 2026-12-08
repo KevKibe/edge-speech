@@ -1,6 +1,6 @@
 """Run evaluation jobs: dataset × language × backend × model.
 
-    edge-speech-eval --sweep configs/sweeps/cv23_omniasr_ctc_7b.yaml
+    edge-speech-eval --sweep configs/sweeps/cv27_omniasr_ctc_7b.yaml
     edge-speech-eval --backend omniasr --model models/omniasr-ctc-7b-q4_k.gguf --languages sw ha --max-samples 20
 """
 
@@ -510,7 +510,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     src.add_argument("--sweep", type=Path, help="YAML sweep file (see configs/sweeps/)")
     src.add_argument("--backend", help="CrispASR backend: omniasr or omniasr-llm")
     src.add_argument("--model", action="append", help="hf:owner/repo:file | path (repeatable)")
-    src.add_argument("--dataset", default="cv23", help="dataset key in configs/datasets.yaml")
+    src.add_argument("--dataset", default="cv27", help="dataset key in configs/datasets.yaml")
     src.add_argument("--languages", nargs="+", help="Common Voice locales, or 'all'")
 
     ov = p.add_argument_group("overrides (win over the sweep file)")

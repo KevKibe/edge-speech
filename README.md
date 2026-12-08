@@ -11,7 +11,7 @@ Each job is one **dataset × language × backend × model** combination. Everyth
 |---|---|
 | Models | omniASR-CTC and omniASR-LLM at 300M, 1B, 3B and 7B, plus omniASR-LLM-7B-ZS (facebook checkpoints → GGUF with CrispASR's converters) |
 | Levels | F16 (baseline), Q8_0, Q5_K, Q4_K, Q3_K, Q2_K (`crispasr-quantize`) |
-| Data | Common Voice Scripted Speech 23.0 test split, from the Mozilla Data Collective |
+| Data | Common Voice Scripted Speech 27.0 test split, from the Mozilla Data Collective |
 | Sample | 150 clips per language, fixed-seed random sample (seed 2027), whole split if smaller |
 | Runtime | CrispASR v0.8.55, CPU only, session runner (model loaded once, each clip timed) |
 | Metrics | WER/CER with bootstrap 95% CIs, paired bootstrap vs F16, RTFx, p50/p90 latency, peak RSS, load time, file size, bits per weight |
@@ -30,7 +30,7 @@ uv sync --group dev
 uv pip install -e CrispASR/python
 export CRISPASR_LIB_PATH=$PWD/CrispASR/build/src/libcrispasr.dylib   # .so on Linux
 
-# 2. Common Voice 23.0. Put MDC_API_KEY=... in .env (never commit it), and accept each
+# 2. Common Voice 27.0. Put MDC_API_KEY=... in .env (never commit it), and accept each
 #    dataset's terms in the Mozilla Data Collective web UI first: the API can't, and returns 403.
 uv run scripts/download_cv.py --status
 uv run scripts/download_cv.py --languages af am ar bas luo dyu eko    
@@ -46,12 +46,12 @@ uv run scripts/check_languages.py
 scripts/make_models.sh --size all --delete-source
 
 # 5. Smoke test: 5 clips per downloaded language on Q2_K of each model
-uv run edge-speech-eval --sweep configs/sweeps/cv23_smoke_7b.yaml
+uv run edge-speech-eval --sweep configs/sweeps/cv27_smoke_7b.yaml
 uv run edge-speech-analyze --results-dir results/smoke-7b
 
 # 6. The paper runs (resumable; re-run the same command after an interruption)
-#    One sweep per model: cv23_omniasr_{ctc,llm}_{300m,1b,3b,7b}.yaml and cv23_omniasr_llm_7b_zs.yaml
-for sweep in configs/sweeps/cv23_omniasr_*.yaml; do uv run edge-speech-eval --sweep "$sweep"; done
+#    One sweep per model: cv27_omniasr_{ctc,llm}_{300m,1b,3b,7b}.yaml and cv27_omniasr_llm_7b_zs.yaml
+for sweep in configs/sweeps/cv27_omniasr_*.yaml; do uv run edge-speech-eval --sweep "$sweep"; done
 
 # 7. Tables and plots -> results/summary.csv, results/table_model_level_language.{csv,md}, results/plots/
 uv run edge-speech-analyze
@@ -64,8 +64,8 @@ partial download, which resumes with HTTP Range next time) and prints how many l
 left. Languages whose terms haven't been accepted are listed and skipped.
 
 Before the 7B runs, the same pipeline can be checked end to end on the 300M models:
-`scripts/make_models.sh --size 300M`, then the `cv23_smoke_300m.yaml` sweep
-(`cv23_smoke_1b.yaml` and `cv23_smoke_3b.yaml` do the same for 1B and 3B).
+`scripts/make_models.sh --size 300M`, then the `cv27_smoke_300m.yaml` sweep
+(`cv27_smoke_1b.yaml` and `cv27_smoke_3b.yaml` do the same for 1B and 3B).
 
 ## Languages
 
@@ -112,11 +112,11 @@ examples, so it runs on the audio alone, which is not how the model is meant to 
 
 ## How it is measured
 
-- **Data.** `cv23` reads `test.tsv` (the `sentence` column is the reference), decodes the MP3
+- **Data.** `cv27` reads `test.tsv` (the `sentence` column is the reference), decodes the MP3
   and resamples it to 16 kHz mono. Clips are sorted by file name, shuffled once with a fixed
   seed per language, and the first N are used, so a 5-clip sample is a subset of the 150-clip
   one. Every job writes the chosen clip ids to
-  `results/cv23/{locale}/clips.seed{seed}.n{N}.tsv` (for the appendix).
+  `results/cv27/{locale}/clips.seed{seed}.n{N}.tsv` (for the appendix).
 - **CPU only.** The CLI gets `-ng`; the session opens with `use_gpu=False`. The CLI is also
   given `--lid-backend off` and `--punc-model none`: otherwise crispasr loads a separate
   language-ID model when no language is given, and a punctuation restorer for CTC backends,
@@ -152,12 +152,12 @@ examples, so it runs on the audio alone, which is not how the model is meant to 
 |---|---|
 | [configs/languages.yaml](configs/languages.yaml) | Common Voice locale → name, ISO 639-1, omniASR code, space-delimited |
 | [configs/backends.yaml](configs/backends.yaml) | `omniasr` (CTC), `omniasr-llm` and `omniasr-llm-zs`: language code style, aliases, default options |
-| [configs/datasets.yaml](configs/datasets.yaml) | dataset adapters (`cv23`: local Common Voice extract in `data/cv23/`) |
+| [configs/datasets.yaml](configs/datasets.yaml) | dataset adapters (`cv27`: local Common Voice extract in `data/cv27/`) |
 | `configs/languages_selected.yaml` | written by `scripts/check_languages.py`; used by `languages: selected` |
 | [configs/sweeps/](configs/sweeps/) | what to run: one sweep per model (9) and a smoke sweep per size |
 
 Sweep `languages:` takes a list of locales, `all`, `selected` (the 300-clip rule) or
-`downloaded` (whatever is in `data/cv23/`).
+`downloaded` (whatever is in `data/cv27/`).
 
 Models are `path: models/x.gguf` (a local file) or `hf: owner/repo:file` (a file in a
 Hugging Face repo).
@@ -215,7 +215,7 @@ What each file covers:
   [tests/data/jfk.wav](tests/data/jfk.wav) with omniASR-CTC-300M and omniASR-LLM-300M (Q4_K)
   through both runners (`cli`, `session`), on CPU.
 - [tests/test_pipeline.py](tests/test_pipeline.py): the paper pipeline end to end on
-  [tests/data/cv23/](tests/data/cv23/), a three-clip Common Voice-format fixture (48 kHz MP3s
+  [tests/data/cv27/](tests/data/cv27/), a three-clip Common Voice-format fixture (48 kHz MP3s
   cut from jfk.wav, so decoding and resampling run):
   - the fixed-seed sample is reproducible, smaller samples are prefixes of larger ones, and a
     split smaller than the cap is used whole;

@@ -1,4 +1,4 @@
-"""Download Common Voice Scripted Speech 23.0 from the Mozilla Data Collective (MDC).
+"""Download Common Voice Scripted Speech 27.0 from the Mozilla Data Collective (MDC).
 
     uv run scripts/download_cv.py --languages sw ha yo   # today's batch
     uv run scripts/download_cv.py                        # every language in configs/languages.yaml
@@ -6,10 +6,11 @@
 
 Needs MDC_API_KEY in .env (create one at https://mozilladatacollective.com/profile/credentials).
 
-For each locale: find the dataset named "Common Voice Scripted Speech 23.0 - <Language>" (GET
-/api/datasets, filtered by locale), ask for a presigned URL (POST /api/datasets/{id}/download),
-stream it to data/cv23/archives/ (resuming with HTTP Range, and asking for a fresh URL when one
-expires), verify the SHA-256 checksum, and extract it to data/cv23/{locale}/.
+For each locale: look up its MDC dataset by the ID pinned in DATASET_IDS (GET /api/datasets/{id}),
+or, for a locale without one, search for "Common Voice Scripted Speech 27.0 - <Language>" (GET
+/api/datasets, filtered by locale); then ask for a presigned URL (POST /api/datasets/{id}/download),
+stream it to data/cv27/archives/ (resuming with HTTP Range, and asking for a fresh URL when one
+expires), verify the SHA-256 checksum, and extract it to data/cv27/{locale}/.
 
 Limits:
 - MDC allows 7 dataset downloads per day per organization, reset at midnight UTC. On HTTP 429
@@ -42,14 +43,25 @@ from dotenv import load_dotenv
 from edge_speech.config import REPO_ROOT, load_registry
 
 API = "https://mozilladatacollective.com/api"
-DATASET_PREFIX = "Common Voice Scripted Speech 23.0"
+DATASET_PREFIX = "Common Voice Scripted Speech 27.0"
 DAILY_LIMIT = 7
-DATA_ROOT = REPO_ROOT / "data" / "cv23"
+DATA_ROOT = REPO_ROOT / "data" / "cv27"
 ARCHIVES = DATA_ROOT / "archives"
 COMPLETE_MARKER = ".complete"
 CHUNK = 8 * 1024 * 1024
 MAX_ATTEMPTS = 8
 USER_AGENT = "edge-speech-cv-downloader/1.0"
+
+# MDC dataset IDs (the last part of https://mozilladatacollective.com/datasets/<id>), by locale.
+# Locales not listed here are found by searching for DATASET_PREFIX.
+DATASET_IDS = {
+    "af": "cmu5owut000ysmi072q67e3qy",
+    "am": "cmu5p8lx400zwmi07jbi3c13l",
+    "bas": "cmu61xynu00n7nq079r4v8398",
+    "luo": "cmu5wfvfn00bso107clj45iop",
+    "dyu": "cmu5oe3ga00xumi07d79rri1k",
+    "eko": "cmu61bo5e00l1nq071i6qgp45",
+}
 
 
 class QuotaExceeded(Exception):
@@ -94,13 +106,20 @@ def api(method: str, path: str, key: str | None = None, params: dict[str, Any] |
 
 
 def find_dataset(locale: str) -> Dataset:
-    params = {"q": DATASET_PREFIX, "locale": locale, "limit": 50}
-    items = api("GET", "/datasets", params=params).get("items", [])
-    matches = [i for i in items if i.get("locale") == locale and str(i.get("name", "")).startswith(DATASET_PREFIX)]
-    if len(matches) != 1:
-        names = [i.get("name") for i in matches]
-        raise RuntimeError(f"{locale}: expected one '{DATASET_PREFIX}' dataset, found {len(matches)}: {names}")
-    item = matches[0]
+    if locale in DATASET_IDS:
+        item = api("GET", f"/datasets/{DATASET_IDS[locale]}")
+        if item.get("locale") != locale or not str(item.get("name", "")).startswith(DATASET_PREFIX):
+            raise RuntimeError(f"{locale}: dataset {DATASET_IDS[locale]} is {item.get('name')!r} "
+                               f"(locale {item.get('locale')}), not a '{DATASET_PREFIX}' dataset for {locale}")
+    else:
+        params = {"q": DATASET_PREFIX, "locale": locale, "limit": 50}
+        items = api("GET", "/datasets", params=params).get("items", [])
+        matches = [i for i in items if i.get("locale") == locale and str(i.get("name", "")).startswith(DATASET_PREFIX)]
+        if len(matches) != 1:
+            names = [i.get("name") for i in matches]
+            raise RuntimeError(f"{locale}: expected one '{DATASET_PREFIX}' dataset, found {len(matches)}: {names}; "
+                               "add its ID to DATASET_IDS")
+        item = matches[0]
     return Dataset(
         id=item["id"], slug=item["slug"], name=item["name"], locale=locale, size=int(item["sizeBytes"]),
         checksum=str(item["checksum"]).lower(), filename=item["filename"],

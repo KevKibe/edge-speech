@@ -1,4 +1,4 @@
-# omniASR-LLM-7B-ZS at F16 (baseline), Q8_0, Q5_K, Q4_K, Q3_K and Q2_K on Common Voice 23.0, CPU only.
+# omniASR-LLM-7B-ZS at F16 (baseline), Q8_0, Q5_K, Q4_K, Q3_K and Q2_K on Common Voice 27.0, CPU only.
 #
 # Models: scripts/make_models.sh llm-zs. Languages: configs/languages_selected.yaml
 # (scripts/check_languages.py: at least 300 test clips). 150 clips per language, a fixed-seed
@@ -8,10 +8,10 @@
 # Zero-shot model, run without context examples: CrispASR v0.8.55 has no way to pass the
 # audio/text example pairs the model was trained to condition on (see configs/backends.yaml).
 #
-#   uv run edge-speech-eval --sweep configs/sweeps/cv23_omniasr_llm_7b_zs.yaml --dry-run
-#   uv run edge-speech-eval --sweep configs/sweeps/cv23_omniasr_llm_7b_zs.yaml
+#   uv run edge-speech-eval --sweep configs/sweeps/cv27_omniasr_llm_7b_zs.yaml --dry-run
+#   uv run edge-speech-eval --sweep configs/sweeps/cv27_omniasr_llm_7b_zs.yaml
 defaults:
-  dataset: cv23
+  dataset: cv27
   languages: selected
   max_samples: 150
   seed: 2027

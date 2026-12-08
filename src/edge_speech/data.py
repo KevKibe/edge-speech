@@ -98,7 +98,7 @@ def load_audio(path: Path) -> tuple[np.ndarray, int]:
     return np.ascontiguousarray(audio, dtype=np.float32), TARGET_SAMPLING_RATE
 
 
-def _iter_cv23(
+def _iter_cv27(
     spec: DatasetSpec,
     dataset_lang: str,
     *,
@@ -114,4 +114,4 @@ def _iter_cv23(
         yield Sample(idx=idx, sample_id=clip.path, audio=audio, sampling_rate=sampling_rate, reference=clip.sentence)
 
 
-ADAPTERS["cv23"] = _iter_cv23
+ADAPTERS["cv27"] = _iter_cv27
