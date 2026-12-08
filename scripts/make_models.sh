@@ -49,7 +49,10 @@ LEVELS=(q8_0 q5_k q4_k q3_k q2_k) # plus the f16 baseline
 QUANTIZE="bin/crispasr-quantize"
 MODELS_DIR="models"
 LOG="$MODELS_DIR/models.tsv"
-CONVERT_DEPS=(--with torch --with sentencepiece --with gguf --with numpy --with safetensors --with huggingface_hub)
+# The converters only torch.load(map_location="cpu"); the CPU torch wheel avoids pulling several GB
+# of CUDA wheels (nvidia-*) into the uv cache. Packages missing from that index fall back to PyPI.
+CONVERT_DEPS=(--index https://download.pytorch.org/whl/cpu
+	--with torch --with sentencepiece --with gguf --with numpy --with safetensors --with huggingface_hub)
 
 if [[ ! -x "$QUANTIZE" ]]; then
 	echo "$QUANTIZE missing: run ./build_binary.sh" >&2
