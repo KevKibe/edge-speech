@@ -73,7 +73,9 @@ else
 fi
 
 echo "[configure] $SOURCE_DIR/build"
-cmake -S "$SOURCE_DIR" -B "$SOURCE_DIR/build" -DCMAKE_BUILD_TYPE=Release
+# Tests are not needed for the targets built here, and CrispASR's tests/CMakeLists.txt fails to
+# configure on CMake < 3.19 (custom property on an INTERFACE target).
+cmake -S "$SOURCE_DIR" -B "$SOURCE_DIR/build" -DCMAKE_BUILD_TYPE=Release -DCRISPASR_BUILD_TESTS=OFF
 target_args=()
 if [[ -n "${BUILD_TARGET:-}" ]]; then
 	read -ra targets <<<"$BUILD_TARGET"
