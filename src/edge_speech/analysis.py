@@ -5,7 +5,8 @@
 
 Writes:
     summary.csv                      one row per dataset × language × backend × model, with bootstrap
-                                     95% CIs and the paired difference from the same model's F16
+                                     95% CIs and the paired difference from the same model's baseline
+                                     (F32 when present, else F16)
     table_model_level_language.csv   primary metric (WER) as model × level rows, language columns
     table_model_level_language.md    the same, with 95% CIs, for the paper
     plots/                           per-language accuracy and speed bar charts
@@ -17,9 +18,10 @@ Bootstrap: utterances are resampled with replacement (1,000 resamples, fixed see
 corpus-level rate (total errors / total reference words) is recomputed for each resample;
 the CI is the 2.5th-97.5th percentile. The paired bootstrap resamples the clips both
 configurations transcribed, the same indices for both, and reports the CI of
-(config − F16) and a two-sided p-value. Models are matched to their baseline by name: the
-model label with its quant tag (q4_k, q8_0, ...) removed, at level f16. A label without a
-quant tag counts as f16.
+(config − baseline) and a two-sided p-value. Models are matched to their baseline by name: the
+model label with its quant tag (q4_k, q8_0, ...) removed, at level f32 if that model has an f32
+run in the same dataset × language × backend, otherwise f16 (the column baseline_level says
+which). A label without a quant tag counts as f16.
 """
 
 from __future__ import annotations
@@ -46,7 +48,8 @@ from .normalize import normalize_text
 
 matplotlib.use("Agg")
 
-BASELINE_LEVEL = "f16"
+BASELINE_LEVEL = "f16"  # level assumed for a label without a quant tag
+BASELINE_PREFERENCE = ("f32", "f16")  # reference level for the paired deltas, first one present
 QUANT_ORDER = ["f32", "bf16", "f16", "q8_0", "q6_k", "q5_k", "q5_1", "q5_0", "q4_k", "q4_1", "q4_0", "q3_k", "q2_k", "tq2_0"]
 GROUP_KEYS = ("dataset", "dataset_lang", "backend", "model")
 N_BOOTSTRAP = 1000
@@ -81,6 +84,7 @@ class SummaryRow:
     delta_cer_ci_high: float = math.nan
     delta_cer_p: float = math.nan
     paired_samples: int = 0
+    baseline_level: str = ""
     rtf: float = math.nan
     rtfx: float = math.nan
     latency_p50_s: float | None = None
@@ -291,14 +295,19 @@ def _summary_row(
 
 
 def _add_baseline_deltas(rows: list[SummaryRow], counts: dict[int, Counts]) -> None:
-    baselines = {}
+    candidates: dict[tuple[str, ...], dict[str, int]] = defaultdict(dict)
     for i, row in enumerate(rows):
-        if row.level == BASELINE_LEVEL:
-            baselines[(row.dataset, row.dataset_lang, row.backend, row.model_family)] = i
+        if row.level in BASELINE_PREFERENCE:
+            candidates[(row.dataset, row.dataset_lang, row.backend, row.model_family)][row.level] = i
+    baselines = {
+        key: next(levels[level] for level in BASELINE_PREFERENCE if level in levels)
+        for key, levels in candidates.items()
+    }
     for i, row in enumerate(rows):
         base_i = baselines.get((row.dataset, row.dataset_lang, row.backend, row.model_family))
         if base_i is None:
             continue
+        row.baseline_level = rows[base_i].level
         a, b = counts[i], counts[base_i]
         position = {clip: j for j, clip in enumerate(b.ids)}
         pairs = [(j, position[clip]) for j, clip in enumerate(a.ids) if clip in position]

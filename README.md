@@ -10,25 +10,27 @@ Each job is one **dataset × language × backend × model** combination. Everyth
 | | |
 |---|---|
 | Models | omniASR-CTC and omniASR-LLM at 300M, 1B, 3B and 7B, plus omniASR-LLM-7B-ZS (facebook checkpoints → GGUF with CrispASR's converters) |
-| Levels | F16 (baseline), Q8_0, Q5_K, Q4_K, Q3_K, Q2_K (`crispasr-quantize`) |
+| Levels | F32 (baseline: the released checkpoints' precision), F16, Q8_0, Q5_K, Q4_K, Q3_K, Q2_K (`crispasr-quantize`, from F16) |
 | Data | Common Voice Scripted Speech 27.0 test split, from the Mozilla Data Collective |
 | Sample | 150 clips per language, fixed-seed random sample (seed 2027), whole split if smaller |
 | Runtime | CrispASR v0.8.55, CPU only, session runner (model loaded once, each clip timed) |
-| Metrics | WER/CER with bootstrap 95% CIs, paired bootstrap vs F16, RTFx, p50/p90 latency, peak RSS, load time, file size, bits per weight |
+| Metrics | WER/CER with bootstrap 95% CIs, paired bootstrap vs F32, RTFx, p50/p90 latency, peak RSS, load time, file size, bits per weight |
 
 ## Reproduce the paper
 
-Needs about 30 GB of RAM to convert the 7B checkpoints (they load whole), roughly 180 GB of disk
+Needs about 30 GB of RAM to convert the 7B checkpoints (they load whole; more for F32), roughly 270 GB of disk
 for the three 7B models (more with every size: delete each size's models once its runs are done) and up to ~220 GB for all Common Voice archives (English alone is 95 GB,
 Kinyarwanda 61 GB, Swahili 22 GB, Kabyle 19 GB; pass `--delete-archives` to keep only the
 extracted clips).
 
 ```bash
-# 1. Environment and the pinned CrispASR (bin/crispasr, bin/crispasr-quantize, libcrispasr)
+# 1. Environment and the pinned CrispASR (bin/crispasr, bin/crispasr-quantize, libcrispasr).
+#    On Linux install OpenBLAS first (apt-get install -y libopenblas-dev): with only ATLAS or
+#    reference BLAS the link fails on an undefined `cblas_sgemm`.
 uv sync --group dev
 ./build_binary.sh
 uv pip install -e CrispASR/python
-export CRISPASR_LIB_PATH=$PWD/CrispASR/build/src/libcrispasr.dylib   # .so on Linux
+export CRISPASR_LIB_PATH=$PWD/CrispASR/build/src/libcrispasr.$([ "$(uname)" = Darwin ] && echo dylib || echo so)
 
 # 2. Common Voice 27.0. Put MDC_API_KEY=... in .env (never commit it), and accept each
 #    dataset's terms in the Mozilla Data Collective web UI first: the API can't, and returns 403.
@@ -41,7 +43,7 @@ uv run scripts/download_cv.py --languages yo zu en
 # 3. Keep languages with at least 300 test clips -> configs/languages_selected.yaml
 uv run scripts/check_languages.py
 
-# 4. Models: download, convert to F16 GGUF, quantize; logs size and bits/weight to models/models.tsv
+# 4. Models: download, convert to F32 and F16 GGUF, quantize F16; logs size and bits/weight to models/models.tsv
 #    (default: the three 7B models; --size 300M|1B|3B|7B, a comma list, or all)
 scripts/make_models.sh --size all --delete-source
 
@@ -129,7 +131,7 @@ examples, so it runs on the audio alone, which is not how the model is meant to 
 - **One runner throughout.** The CLI and session runners use slightly different CPU code paths
   (the CLI build also links BLAS), so their transcripts can differ: on 20 Hausa clips,
   omniASR-CTC-300M differed on 3 clips at F16 and 10 at Q2_K. Every paper sweep uses the
-  session runner, and each level is compared with the F16 baseline from the same runner.
+  session runner, and each level is compared with the F32 baseline from the same runner.
   The CLI runner passes audio as float32 WAV, so it gets the same samples as the session.
 - **No importance matrix.** `crispasr-quantize` accepts `--imatrix`, but CrispASR v0.8.55's
   omniasr backend never installs the imatrix collector, so none can be produced for these
@@ -143,8 +145,8 @@ examples, so it runs on the audio alone, which is not how the model is meant to 
   untimed crispasr CLI process on the 3 s warm-up clip (the session lives inside Python,
   whose RSS also counts the interpreter and earlier jobs).
 - **Analysis** (`edge-speech-analyze`): bootstrap 95% CIs over utterances (1,000 resamples,
-  fixed seed); a paired bootstrap of each level against the same model's F16 on the same clips
-  (delta, 95% CI, two-sided p); and the model × level × language table.
+  fixed seed); a paired bootstrap of each level against the same model's F32 on the same clips
+  (delta, 95% CI, two-sided p; F16 when the model has no F32 run, see the `baseline_level` column); and the model × level × language table.
 
 ## Configuration
 
@@ -200,7 +202,7 @@ uv sync --group dev
 uv pip install -e CrispASR/python     # re-run this after any `uv sync`, which removes it
 
 # 2. Every run: point the session runner at the library, then run the suite (~5 min)
-export CRISPASR_LIB_PATH=$PWD/CrispASR/build/src/libcrispasr.dylib   # .so on Linux
+export CRISPASR_LIB_PATH=$PWD/CrispASR/build/src/libcrispasr.$([ "$(uname)" = Darwin ] && echo dylib || echo so)
 uv run pytest -s
 
 # Quicker subsets

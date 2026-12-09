@@ -10,11 +10,14 @@
 #   scripts/make_models.sh --delete-source  # remove each downloaded checkpoint once converted
 #
 # Writes models/omniasr-{ctc,llm}-{size}-{level}.gguf and models/omniasr-llm-7b-zs-{level}.gguf
-# (level: f16, q8_0, q5_k, q4_k, q3_k, q2_k) and logs every file's size and bits per weight to
-# models/models.tsv. llm-zs exists only at 7B; other sizes skip it.
+# (level: f32, f16, q8_0, q5_k, q4_k, q3_k, q2_k) and logs every file's size and bits per weight to
+# models/models.tsv. llm-zs exists only at 7B; other sizes skip it. F32 keeps the released
+# checkpoint's precision (scripts/convert_omniasr_f32.py) and is the accuracy baseline; the
+# quantized levels are made from F16, as before.
 #
 # Needs: ./build_binary.sh (bin/crispasr-quantize), uv, and for the 7B models about 30 GB of
-# RAM (conversion loads the whole 26-31 GB checkpoint) and ~180 GB of disk for the three of them.
+# RAM (conversion loads the whole 26-31 GB checkpoint; more for F32) and ~270 GB of disk for the three
+# of them (the F32 file is as large as the checkpoint).
 #
 # imatrix: crispasr-quantize accepts --imatrix, but CrispASR v0.8.55's omniasr backend never
 # installs the imatrix collector on its scheduler, so no importance matrix can be produced for
@@ -62,10 +65,12 @@ mkdir -p "$MODELS_DIR/src"
 
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
 
-make_f16() {
-	local kind="$1" repo="$2" src="$3" out="$4"
-	if [[ -f "$out" ]]; then
-		log "exists: $out"
+# F32 and F16 GGUFs from the downloaded checkpoint (downloaded only if one of them is missing).
+make_baselines() {
+	local kind="$1" repo="$2" src="$3" f32="$4" f16="$5"
+	local converter="CrispASR/models/convert-omniasr-${kind%-zs}-to-gguf.py"
+	if [[ -f "$f32" && -f "$f16" ]]; then
+		log "exists: $f32, $f16"
 		return
 	fi
 	log "download $repo -> $src"
@@ -75,10 +80,21 @@ make_f16() {
 		log "link omniASR_tokenizer.model -> omniASR_tokenizer_v7.model"
 		ln -s omniASR_tokenizer_v7.model "$src/omniASR_tokenizer.model"
 	fi
-	log "convert $src -> $out"
-	uv run --no-project "${CONVERT_DEPS[@]}" python "CrispASR/models/convert-omniasr-${kind%-zs}-to-gguf.py" \
-		--input "$src" --output "$out.tmp"
-	mv "$out.tmp" "$out"
+	if [[ -f "$f32" ]]; then
+		log "exists: $f32"
+	else
+		log "convert $src -> $f32"
+		uv run --no-project "${CONVERT_DEPS[@]}" python scripts/convert_omniasr_f32.py "$converter" \
+			--input "$src" --output "$f32.tmp"
+		mv "$f32.tmp" "$f32"
+	fi
+	if [[ -f "$f16" ]]; then
+		log "exists: $f16"
+	else
+		log "convert $src -> $f16"
+		uv run --no-project "${CONVERT_DEPS[@]}" python "$converter" --input "$src" --output "$f16.tmp"
+		mv "$f16.tmp" "$f16"
+	fi
 	if [[ "$DELETE_SOURCE" == 1 ]]; then
 		log "delete $src"
 		rm -rf "$src"
@@ -110,9 +126,10 @@ for size in "${SIZE_LIST[@]}"; do
 			fi
 			repo="facebook/omniASR-LLM-7B-ZS"; name="omniasr-llm-7b-zs" ;;
 		esac
+		f32="$MODELS_DIR/$name-f32.gguf"
 		f16="$MODELS_DIR/$name-f16.gguf"
-		make_f16 "$kind" "$repo" "$MODELS_DIR/src/$(basename "$repo")" "$f16"
-		made+=("$f16")
+		make_baselines "$kind" "$repo" "$MODELS_DIR/src/$(basename "$repo")" "$f32" "$f16"
+		made+=("$f32" "$f16")
 		for level in "${LEVELS[@]}"; do
 			out="$MODELS_DIR/$name-$level.gguf"
 			quantize "$f16" "$out" "$level"

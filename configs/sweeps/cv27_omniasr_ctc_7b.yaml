@@ -1,4 +1,4 @@
-# omniASR-CTC-7B at F16 (baseline), Q8_0, Q5_K, Q4_K, Q3_K and Q2_K on Common Voice 27.0, CPU only.
+# omniASR-CTC-7B at F32 (baseline, the released precision), F16, Q8_0, Q5_K, Q4_K, Q3_K and Q2_K on Common Voice 27.0, CPU only.
 #
 # Models: scripts/make_models.sh ctc. Languages: configs/languages_selected.yaml
 # (scripts/check_languages.py: at least 300 test clips). 150 clips per language, a fixed-seed
@@ -19,6 +19,7 @@ defaults:
 runs:
   - backend: omniasr
     models:
+      - path: models/omniasr-ctc-7b-f32.gguf
       - path: models/omniasr-ctc-7b-f16.gguf
       - path: models/omniasr-ctc-7b-q8_0.gguf
       - path: models/omniasr-ctc-7b-q5_k.gguf
