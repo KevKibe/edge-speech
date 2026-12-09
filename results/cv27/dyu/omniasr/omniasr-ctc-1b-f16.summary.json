@@ -47,8 +47,8 @@
   "latency_methods": [
     "session"
   ],
-  "model_load_s": 0.006914244004292414,
-  "peak_rss_bytes": 2398240768,
+  "model_load_s": 0.007177146006142721,
+  "peak_rss_bytes": 4338208768,
   "peak_rss_source": "cli_probe_warmup",
   "errors": 0,
   "output": "/edge-speech/results/cv27/dyu/omniasr/omniasr-ctc-1b-f16.jsonl"
