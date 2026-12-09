@@ -1,0 +1,3 @@
+backend,model,level,metric,af,am,ar,bas,dyu,eko,luo,mean
+omniasr,omniasr-ctc-1b,q2_k,wer,0.7647,1.0000,0.9143,1.0000,0.9800,0.9500,0.8846,0.9277
+omniasr-llm,omniasr-llm-1b,q2_k,wer,0.0196,1.0217,0.4571,0.9600,0.8600,0.6750,0.8462,0.6914
