@@ -117,6 +117,21 @@ else
 	jobs=2
 fi
 
+# Linux: without OpenBLAS, CrispASR falls back to whatever cblas.h it finds (ATLAS, reference
+# BLAS), and v0.8.55 then fails to link libcrispasr on an undefined C++ `cblas_sgemm(...)`.
+# Stop before a long build, and drop a cache that was configured without OpenBLAS.
+if [[ "$(uname -s)" == "Linux" ]]; then
+	if ! ldconfig -p 2>/dev/null | grep -q 'libopenblas\.so'; then
+		echo "OpenBLAS is required on Linux: apt-get install -y libopenblas-dev (then re-run)." >&2
+		exit 1
+	fi
+	cache="$SOURCE_DIR/build/CMakeCache.txt"
+	if [[ -f "$cache" ]] && grep -q '^CRISPASR_CORE_OPENBLAS:FILEPATH=.*NOTFOUND' "$cache"; then
+		echo "[configure] Existing CMake cache was configured without OpenBLAS; removing it"
+		rm -f "$cache"
+	fi
+fi
+
 echo "[configure] $SOURCE_DIR/build"
 # Tests are not needed for the targets built here, and CrispASR's tests/CMakeLists.txt fails to
 # configure on CMake < 3.19 (custom property on an INTERFACE target).
