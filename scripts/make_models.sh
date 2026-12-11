@@ -12,12 +12,12 @@
 # Writes models/omniasr-{ctc,llm}-{size}-{level}.gguf and models/omniasr-llm-7b-zs-{level}.gguf
 # (level: f32, f16, q8_0, q5_k, q4_k, q3_k, q2_k) and logs every file's size and bits per weight to
 # models/models.tsv. llm-zs exists only at 7B; other sizes skip it. F32 keeps the released
-# checkpoint's precision (scripts/convert_omniasr_f32.py) and is the accuracy baseline; the
-# quantized levels are made from F16, as before.
+# checkpoint's precision and is the accuracy baseline; the quantized levels are made from F16.
+# Both are converted by scripts/convert_omniasr.py, which runs CrispASR's converter with the
+# checkpoint memory-mapped and each tensor converted as it is written (a few GB of RAM).
 #
-# Needs: ./build_binary.sh (bin/crispasr-quantize), uv, and for the 7B models about 30 GB of
-# RAM (conversion loads the whole 26-31 GB checkpoint; more for F32) and ~270 GB of disk for the three
-# of them (the F32 file is as large as the checkpoint).
+# Needs: ./build_binary.sh (bin/crispasr-quantize), uv, and for the 7B models ~270 GB of disk
+# for the three of them (the F32 file is as large as the checkpoint).
 #
 # imatrix: crispasr-quantize accepts --imatrix, but CrispASR v0.8.55's omniasr backend never
 # installs the imatrix collector on its scheduler, so no importance matrix can be produced for
@@ -84,7 +84,7 @@ make_baselines() {
 		log "exists: $f32"
 	else
 		log "convert $src -> $f32"
-		uv run --no-project "${CONVERT_DEPS[@]}" python scripts/convert_omniasr_f32.py "$converter" \
+		uv run --no-project "${CONVERT_DEPS[@]}" python scripts/convert_omniasr.py --weights f32 "$converter" \
 			--input "$src" --output "$f32.tmp"
 		mv "$f32.tmp" "$f32"
 	fi
@@ -92,7 +92,8 @@ make_baselines() {
 		log "exists: $f16"
 	else
 		log "convert $src -> $f16"
-		uv run --no-project "${CONVERT_DEPS[@]}" python "$converter" --input "$src" --output "$f16.tmp"
+		uv run --no-project "${CONVERT_DEPS[@]}" python scripts/convert_omniasr.py --weights f16 "$converter" \
+			--input "$src" --output "$f16.tmp"
 		mv "$f16.tmp" "$f16"
 	fi
 	if [[ "$DELETE_SOURCE" == 1 ]]; then
