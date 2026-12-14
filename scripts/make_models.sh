@@ -2,22 +2,22 @@
 # Build the paper's GGUF models from the facebook omniASR checkpoints with CrispASR's
 # converters and crispasr-quantize. Idempotent: existing outputs are kept.
 #
-#   scripts/make_models.sh                  # omniASR-CTC-7B, -LLM-7B and -LLM-7B-ZS, all levels
+#   scripts/make_models.sh                  # omniASR-CTC-7B and -LLM-7B, all levels
 #   scripts/make_models.sh --size 300M      # the 300M models (quick end-to-end check)
 #   scripts/make_models.sh --size 1B,3B     # several sizes
-#   scripts/make_models.sh --size all       # every size: 300M, 1B, 3B, 7B (all nine models)
-#   scripts/make_models.sh ctc              # one kind: ctc, llm or llm-zs
+#   scripts/make_models.sh --size all       # every size: 300M, 1B, 3B, 7B (eight models)
+#   scripts/make_models.sh ctc              # one kind: ctc, llm, or llm-zs (7B zero-shot; no sweep uses it)
 #   scripts/make_models.sh --delete-source  # remove each downloaded checkpoint once converted
 #
 # Writes models/omniasr-{ctc,llm}-{size}-{level}.gguf and models/omniasr-llm-7b-zs-{level}.gguf
 # (level: f32, f16, q8_0, q5_k, q4_k, q3_k, q2_k) and logs every file's size and bits per weight to
-# models/models.tsv. llm-zs exists only at 7B; other sizes skip it. F32 keeps the released
+# models/models.tsv. llm-zs is built only when named and exists only at 7B. F32 keeps the released
 # checkpoint's precision and is the accuracy baseline; the quantized levels are made from F16.
 # Both are converted by scripts/convert_omniasr.py, which runs CrispASR's converter with the
 # checkpoint memory-mapped and each tensor converted as it is written (a few GB of RAM).
 #
-# Needs: ./build_binary.sh (bin/crispasr-quantize), uv, and for the 7B models ~270 GB of disk
-# for the three of them (the F32 file is as large as the checkpoint).
+# Needs: ./build_binary.sh (bin/crispasr-quantize), uv, and for the 7B models ~190 GB of disk
+# for the two of them (the F32 file is as large as the checkpoint).
 #
 # imatrix: crispasr-quantize accepts --imatrix, but CrispASR v0.8.55's omniasr backend never
 # installs the imatrix collector on its scheduler, so no importance matrix can be produced for
@@ -38,7 +38,7 @@ while [[ $# -gt 0 ]]; do
 	*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
-[[ ${#KINDS[@]} -eq 0 ]] && KINDS=(ctc llm llm-zs)
+[[ ${#KINDS[@]} -eq 0 ]] && KINDS=(ctc llm)
 [[ "$SIZES" == all ]] && SIZES="300M,1B,3B,7B"
 IFS=, read -r -a SIZE_LIST <<<"$SIZES"
 for size in "${SIZE_LIST[@]}"; do
