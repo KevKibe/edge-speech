@@ -6,12 +6,11 @@
 #   scripts/make_models.sh --size 300M      # the 300M models (quick end-to-end check)
 #   scripts/make_models.sh --size 1B,3B     # several sizes
 #   scripts/make_models.sh --size all       # every size: 300M, 1B, 3B, 7B (eight models)
-#   scripts/make_models.sh ctc              # one kind: ctc, llm, or llm-zs (7B zero-shot; no sweep uses it)
+#   scripts/make_models.sh ctc              # one kind: ctc or llm
 #   scripts/make_models.sh --delete-source  # remove each downloaded checkpoint once converted
 #
-# Writes models/omniasr-{ctc,llm}-{size}-{level}.gguf and models/omniasr-llm-7b-zs-{level}.gguf
-# (level: f32, f16, q8_0, q5_k, q4_k, q3_k, q2_k) and logs every file's size and bits per weight to
-# models/models.tsv. llm-zs is built only when named and exists only at 7B. F32 keeps the released
+# Writes models/omniasr-{ctc,llm}-{size}-{level}.gguf (level: f32, f16, q8_0, q5_k, q4_k, q3_k,
+# q2_k) and logs every file's size and bits per weight to models/models.tsv. F32 keeps the released
 # checkpoint's precision and is the accuracy baseline; the quantized levels are made from F16.
 # Both are converted by scripts/convert_omniasr.py, which runs CrispASR's converter with the
 # checkpoint memory-mapped and each tensor converted as it is written (a few GB of RAM).
@@ -33,8 +32,8 @@ while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--size) SIZES="$2"; shift 2 ;;
 	--delete-source) DELETE_SOURCE=1; shift ;;
-	ctc | llm | llm-zs) KINDS+=("$1"); shift ;;
-	-h | --help) sed -n '2,21p' "$0"; exit 0 ;;
+	ctc | llm) KINDS+=("$1"); shift ;;
+	-h | --help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -68,7 +67,7 @@ log() { echo "[$(date -u +%H:%M:%S)] $*"; }
 # F32 and F16 GGUFs from the downloaded checkpoint (downloaded only if one of them is missing).
 make_baselines() {
 	local kind="$1" repo="$2" src="$3" f32="$4" f16="$5"
-	local converter="CrispASR/models/convert-omniasr-${kind%-zs}-to-gguf.py"
+	local converter="CrispASR/models/convert-omniasr-${kind}-to-gguf.py"
 	if [[ -f "$f32" && -f "$f16" ]]; then
 		log "exists: $f32, $f16"
 		return
@@ -120,12 +119,6 @@ for size in "${SIZE_LIST[@]}"; do
 		case "$kind" in
 		ctc) repo="facebook/omniASR-CTC-$size"; name="omniasr-ctc-$size_lower" ;;
 		llm) repo="facebook/omniASR-LLM-$size"; name="omniasr-llm-$size_lower" ;;
-		llm-zs)
-			if [[ "$size" != 7B ]]; then
-				log "skip llm-zs at $size: the zero-shot model exists only at 7B"
-				continue
-			fi
-			repo="facebook/omniASR-LLM-7B-ZS"; name="omniasr-llm-7b-zs" ;;
 		esac
 		f32="$MODELS_DIR/$name-f32.gguf"
 		f16="$MODELS_DIR/$name-f16.gguf"
