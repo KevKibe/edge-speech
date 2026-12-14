@@ -1,7 +1,7 @@
 [project]
 name = "edge-speech"
 version = "0.2.0"
-description = "Quantized ASR for African languages on CPU: GGUF omniASR models on Common Voice via CrispASR (Deep Learning Indaba 2027)."
+description = "Quantized ASR for African languages on CPU: GGUF omniASR models on FLEURS via CrispASR (Deep Learning Indaba 2027)."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [

@@ -11,7 +11,7 @@ __pycache__/
 
 # Locally quantized models
 /models/
-# Common Voice archives and extracts (scripts/download_cv.py)
+# FLEURS test.tsv, sampled clips and archives (scripts/download_fleurs.py); never commit audio
 /data/
 
 # CMake fetched by build_binary.sh when the system one is too old

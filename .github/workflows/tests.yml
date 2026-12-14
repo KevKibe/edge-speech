@@ -9,7 +9,7 @@ env:
 
 jobs:
   tests:
-    # Real crispasr build and real omniASR 300M models on tests/data/jfk.wav and a tiny Common Voice fixture.
+    # Real crispasr build and real omniASR 300M models on tests/data/jfk.wav and a tiny FLEURS-format fixture.
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
