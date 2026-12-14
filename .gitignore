@@ -1,18 +1,35 @@
+# Python environment and tool caches
 .venv/
-.env
 __pycache__/
-.pytest_cache/
-.coverage
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.DS_Store
+
+# Secrets
+.env
 
 # CrispASR source checkout and built binary (see build_binary.sh)
 /CrispASR/
 /bin/
+# CMake fetched by build_binary.sh when the system one is too old
+/.tools/
 
 # Locally quantized models
 /models/
-# FLEURS test.tsv, sampled clips and archives (scripts/download_fleurs.py); never commit audio
+*.gguf
+
+# FLEURS test.tsv, sampled clips and archives (scripts/download_fleurs.py)
 /data/
 
-# CMake fetched by build_binary.sh when the system one is too old
-/.tools/
+# Never commit audio, except the small test fixtures and the warm-up clip
+*.wav
+*.flac
+*.mp3
+*.ogg
+*.tar.gz
+!/tests/data/**/*.wav
+!/src/edge_speech/assets/*.wav
