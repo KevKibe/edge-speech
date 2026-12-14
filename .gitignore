@@ -33,3 +33,6 @@ htmlcov/
 *.tar.gz
 !/tests/data/**/*.wav
 !/src/edge_speech/assets/*.wav
+
+# Editor settings
+.vscode/
