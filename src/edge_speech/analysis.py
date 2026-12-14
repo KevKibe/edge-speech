@@ -1,9 +1,12 @@
 """Aggregate result JSONL files into summary tables and per-language plots.
 
-    edge-speech-analyze                     # reads results/, writes into results/
+    edge-speech-analyze                     # reads results/<dataset>/, writes into it
     edge-speech-analyze --results-dir path --no-plots
 
-Writes:
+<dataset> is --dataset, by default the only entry in configs/datasets.yaml. Each dataset gets its
+own tables, so other datasets' results under results/ are neither read nor overwritten.
+
+Writes, into results/<dataset>/:
     summary.csv                      one row per dataset × language × backend × model, with bootstrap
                                      95% CIs and the paired difference from the same model's baseline
                                      (F32 when present, else F16)
@@ -459,9 +462,10 @@ def render_plots(rows: Sequence[SummaryRow], plots_dir: Path) -> list[Path]:
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--results-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    p.add_argument("--dataset", help="dataset key in configs/datasets.yaml (default: its only entry)")
     p.add_argument("--registry-dir", type=Path, default=DEFAULT_REGISTRY_DIR)
-    p.add_argument("--csv", type=Path, help="default: <results-dir>/summary.csv")
-    p.add_argument("--plots-dir", type=Path, help="default: <results-dir>/plots")
+    p.add_argument("--csv", type=Path, help="default: <results-dir>/<dataset>/summary.csv")
+    p.add_argument("--plots-dir", type=Path, help="default: <results-dir>/<dataset>/plots")
     p.add_argument("--no-plots", action="store_true")
     return p.parse_args(argv)
 
@@ -469,17 +473,19 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        rows, warnings = collect_rows(args.results_dir, args.registry_dir)
+        dataset = args.dataset or load_registry(args.registry_dir).default_dataset
+        dataset_dir = args.results_dir / dataset
+        rows, warnings = collect_rows(dataset_dir, args.registry_dir)
     except (ConfigError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     for warning in warnings:
         print(f"[warn] {warning}", file=sys.stderr)
     if not rows:
-        print(f"No results found under {args.results_dir}. Run edge-speech-eval first.", file=sys.stderr)
+        print(f"No results found under {dataset_dir}. Run edge-speech-eval first.", file=sys.stderr)
         return 1
 
-    csv_path = args.csv or args.results_dir / "summary.csv"
+    csv_path = args.csv or dataset_dir / "summary.csv"
     write_csv(rows, csv_path)
     print(f"Saved summary CSV: {csv_path} ({len(rows)} rows)")
     table_csv = csv_path.parent / "table_model_level_language.csv"
@@ -488,7 +494,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Saved model × level × language table: {table_csv}, {table_md}")
     if args.no_plots:
         return 0
-    for path in render_plots(rows, args.plots_dir or args.results_dir / "plots"):
+    for path in render_plots(rows, args.plots_dir or dataset_dir / "plots"):
         print(f"Saved plot: {path}")
     return 0
 

@@ -82,6 +82,6 @@ def test_evaluate_resume_and_analyze(registry_dir: Path, tmp_path: Path) -> None
 
     assert analysis.main(["--results-dir", str(results), "--registry-dir", str(registry_dir)]) == 0
     for name in ("summary.csv", "table_model_level_language.csv", "table_model_level_language.md"):
-        assert (results / name).is_file()
-    rows = {row.model: row for row in analysis.collect_rows(results, registry_dir)[0]}
+        assert (results / "cv27" / name).is_file()
+    rows = {row.model: row for row in analysis.collect_rows(results / "cv27", registry_dir)[0]}
     assert rows["omniasr-ctc-300m-v2-q4_k"].paired_samples == 3  # compared against its F16 baseline

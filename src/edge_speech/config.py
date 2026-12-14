@@ -228,6 +228,13 @@ class Registry:
             raise ConfigError(f"unknown dataset {name!r}; known: {sorted(self.datasets)}")
         return self.datasets[name]
 
+    @property
+    def default_dataset(self) -> str:
+        """The dataset used when a run or command names none: the only entry in datasets.yaml."""
+        if len(self.datasets) != 1:
+            raise ConfigError(f"datasets.yaml has {len(self.datasets)} datasets; name one with `dataset:` or --dataset")
+        return next(iter(self.datasets))
+
 
 def _read_yaml(path: Path) -> dict[str, Any]:
     with open(path, "r", encoding="utf-8") as f:
@@ -476,7 +483,7 @@ def _parse_run(
         raise ConfigError(f"{where} missing backend")
 
     backend = registry.backend(str(merged["backend"]))
-    dataset = registry.dataset(str(merged.get("dataset", "cv27")))
+    dataset = registry.dataset(str(merged.get("dataset") or registry.default_dataset))
     runner = _parse_runner(merged.get("runner", "cli"), where)
     batch_size = _parse_batch_size(merged.get("batch_size", 16), where)
     max_samples = _optional_int(merged.get("max_samples"))
