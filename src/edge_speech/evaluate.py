@@ -336,11 +336,6 @@ def host_info() -> dict[str, Any]:
     }
 
 
-# Compared against existing records before resuming; everything else in a record may differ
-# between invocations (e.g. git_commit).
-IDENTITY_EXTRA_KEYS = ("crispasr_version", "model_file", "cpu_model")
-
-
 def _resolved_metadata(job: Job, ctx: EvalContext, transcriber: Transcriber, local_path: str) -> dict[str, Any]:
     model_file = transcriber.warmup()
     metadata = job.metadata()
