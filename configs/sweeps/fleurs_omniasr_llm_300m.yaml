@@ -1,0 +1,30 @@
+# omniASR-LLM-300M at F32, F16, Q8_0, Q5_K, Q4_K, Q3_K and Q2_K on FLEURS (test split), CPU only.
+# F32 is the baseline (the released precision).
+#
+# Models: scripts/make_models.sh --size 300M llm. Data: scripts/download_fleurs.py.
+# Languages: all 12 in configs/languages.yaml. 100 distinct sentences per language, one
+# recording each, a fixed-seed sample of the test split; the chosen clips are written to
+# results/fleurs/{language}/clips.seed2027.n100.tsv.
+# The session runner loads each model once and times every clip on its own (p50/p90 latency,
+# model load time); peak RSS comes from one crispasr CLI process per job.
+#
+#   uv run edge-speech-eval --sweep configs/sweeps/fleurs_omniasr_llm_300m.yaml --dry-run
+#   uv run edge-speech-eval --sweep configs/sweeps/fleurs_omniasr_llm_300m.yaml
+defaults:
+  dataset: fleurs
+  languages: all
+  max_samples: 100
+  seed: 2027
+  runner: session
+  options: {threads: 4}   # set to the benchmark machine's physical core count, then keep fixed
+
+runs:
+  - backend: omniasr-llm
+    models:
+      - path: models/omniasr-llm-300m-f32.gguf
+      - path: models/omniasr-llm-300m-f16.gguf
+      - path: models/omniasr-llm-300m-q8_0.gguf
+      - path: models/omniasr-llm-300m-q5_k.gguf
+      - path: models/omniasr-llm-300m-q4_k.gguf
+      - path: models/omniasr-llm-300m-q3_k.gguf
+      - path: models/omniasr-llm-300m-q2_k.gguf

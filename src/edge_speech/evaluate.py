@@ -1,7 +1,7 @@
 """Run evaluation jobs: dataset × language × backend × model.
 
-    edge-speech-eval --sweep configs/sweeps/cv27_omniasr_ctc_7b.yaml
-    edge-speech-eval --backend omniasr --model models/omniasr-ctc-7b-q4_k.gguf --languages sw ha --max-samples 20
+    edge-speech-eval --sweep configs/sweeps/fleurs_omniasr_ctc_7b.yaml
+    edge-speech-eval --backend omniasr --model models/omniasr-ctc-7b-q4_k.gguf --languages sw_ke ha_ng --max-samples 20
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from .config import (
     load_registry,
     load_sweep,
 )
-from .data import Sample, iter_samples, sample_clips
+from .data import Sample, check_audio, iter_samples, sample_clips
 from .gguf_info import model_info
 from .metrics import corpus_scores, utterance_scores
 from .runners import (
@@ -386,9 +386,9 @@ def write_clip_list(job: Job) -> Path:
         clips = sample_clips(job.dataset, job.dataset_lang, job.max_samples, job.seed)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
-            f.write("idx\tclip_id\n")
+            f.write("idx\tfile_name\tsentence_id\tduration_s\n")
             for idx, clip in enumerate(clips):
-                f.write(f"{idx}\t{clip.path}\n")
+                f.write(f"{idx}\t{clip.file_name}\t{clip.sentence_id}\t{clip.duration_s:.3f}\n")
     return path
 
 
@@ -450,6 +450,7 @@ def run_job(job: Job, ctx: EvalContext) -> JobResult:
         return _mismatch_failure(job, mismatch)
     try:
         clip_list = write_clip_list(job)
+        check_audio(job.dataset, job.dataset_lang, job.max_samples, job.seed)
     except FileNotFoundError as exc:
         return JobResult(job, "failed", message=str(exc))
     print(f"[clips] {clip_list}")
@@ -511,7 +512,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     src.add_argument("--backend", help="CrispASR backend: omniasr or omniasr-llm")
     src.add_argument("--model", action="append", help="hf:owner/repo:file | path (repeatable)")
     src.add_argument("--dataset", help="dataset key in configs/datasets.yaml (default: its only entry)")
-    src.add_argument("--languages", nargs="+", help="Common Voice locales, or 'all'")
+    src.add_argument("--languages", nargs="+", help="language keys from configs/languages.yaml (FLEURS configs), or 'all'")
 
     ov = p.add_argument_group("overrides (win over the sweep file)")
     ov.add_argument("--max-samples", type=int, help="samples per job")

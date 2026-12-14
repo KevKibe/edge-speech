@@ -17,7 +17,6 @@ RUNNERS = ("cli", "session")
 OPTION_KEYS = {"gpu", "vad", "chunk_seconds", "threads", "extra_args"}
 DEFAULT_SEED = 2027
 DEFAULT_THREADS = 4  # crispasr's own default for -t and the session's n_threads
-SELECTED_LANGUAGES_FILE = "languages_selected.yaml"
 RUN_KEYS = {
     "backend", "dataset", "languages", "models", "model", "options",
     "runner", "batch_size", "max_samples", "seed", "output_dir", "lang_override",
@@ -38,21 +37,22 @@ class UnsupportedLanguage(Exception):
 
 @dataclass(frozen=True)
 class LanguageSpec:
-    code: str  # Common Voice locale, the canonical key
+    code: str  # dataset language key (a FLEURS config, e.g. sw_ke), the canonical key
     name: str
     iso1: str | None
     omni_code: str | None  # ISO 639-3 + script, as omniASR takes it (e.g. swh_Latn)
     space_delimited: bool = True
+    script_group: str | None = None  # writing-system group for the analysis (e.g. latin_tone)
 
 
 @dataclass(frozen=True)
 class DatasetSpec:
     name: str
     adapter: str  # loader in data.ADAPTERS
-    root: Path  # local directory holding one subdirectory per locale
+    root: Path  # local directory holding one subdirectory per language
     split: str = "test"
-    text_column: str = "sentence"
-    languages: tuple[str, ...] = ()  # locales; empty = every language in languages.yaml
+    text_column: str = "raw_transcription"
+    languages: tuple[str, ...] = ()  # language keys; empty = every language in languages.yaml
 
     def lang_dir(self, dataset_lang: str) -> Path:
         return self.root / dataset_lang
@@ -116,7 +116,7 @@ class BackendSpec:
     name: str
     lang_style: str = "iso1"
     languages: frozenset[str] | None = None  # None = any
-    lang_aliases: dict[str, str | None] = field(default_factory=dict)  # locale -> code (None = no -l)
+    lang_aliases: dict[str, str | None] = field(default_factory=dict)  # language key -> code (None = no -l)
     options: RunOptions = RunOptions()
 
     def language_code(self, lang: LanguageSpec) -> str | None:
@@ -214,7 +214,6 @@ class Registry:
     datasets: dict[str, DatasetSpec]
     languages: dict[str, LanguageSpec]
     backends: dict[str, BackendSpec]
-    selected_languages: tuple[str, ...] | None = None  # from languages_selected.yaml, if present
 
     def backend(self, name: str) -> BackendSpec:
         if name not in self.backends:
@@ -267,6 +266,7 @@ def _load_languages(path: Path) -> dict[str, LanguageSpec]:
             iso1=_optional_str(raw.get("iso1")),
             omni_code=_optional_str(raw.get("omni_code")),
             space_delimited=bool(raw.get("space_delimited", True)),
+            script_group=_optional_str(raw.get("script_group")),
         )
     return languages
 
@@ -286,7 +286,7 @@ def _load_datasets(path: Path, languages: dict[str, LanguageSpec]) -> dict[str, 
             adapter=str(raw["adapter"]),
             root=root if root.is_absolute() else REPO_ROOT / root,
             split=str(raw.get("split", "test")),
-            text_column=str(raw.get("text_column", "sentence")),
+            text_column=str(raw.get("text_column", "raw_transcription")),
             languages=dataset_languages,
         )
     return datasets
@@ -319,19 +319,7 @@ def load_registry(registry_dir: Path = DEFAULT_REGISTRY_DIR) -> Registry:
     languages = _load_languages(registry_dir / "languages.yaml")
     datasets = _load_datasets(registry_dir / "datasets.yaml", languages)
     backends = _load_backends(registry_dir / "backends.yaml", languages)
-    selected = _load_selected(registry_dir / SELECTED_LANGUAGES_FILE, languages)
-    return Registry(datasets=datasets, languages=languages, backends=backends, selected_languages=selected)
-
-
-def _load_selected(path: Path, languages: dict[str, LanguageSpec]) -> tuple[str, ...] | None:
-    # Written by scripts/check_languages.py: the languages with enough test clips.
-    if not path.is_file():
-        return None
-    selected = [str(code) for code in _read_yaml(path).get("selected") or []]
-    unknown = sorted(code for code in selected if code not in languages)
-    if unknown:
-        raise ConfigError(f"{path.name}: languages not in languages.yaml: {unknown}")
-    return tuple(selected)
+    return Registry(datasets=datasets, languages=languages, backends=backends)
 
 
 @dataclass(frozen=True)
@@ -456,15 +444,9 @@ def _parse_batch_size(value: Any, where: str) -> int:
 
 def _dataset_languages(value: Any, dataset: DatasetSpec, registry: Registry, where: str) -> list[str]:
     if value is None:
-        raise ConfigError(f"{where} missing languages (a list, 'all', 'selected' or 'downloaded')")
+        raise ConfigError(f"{where} missing languages (a list, 'all' or 'downloaded')")
     if value == "all":
         return list(dataset.languages)
-    if value == "selected":
-        if registry.selected_languages is None:
-            raise ConfigError(
-                f"{where}: languages: selected needs configs/{SELECTED_LANGUAGES_FILE}; run scripts/check_languages.py"
-            )
-        return [lang for lang in registry.selected_languages if lang in dataset.languages]
     if value == "downloaded":
         return [lang for lang in dataset.languages if (dataset.lang_dir(lang) / f"{dataset.split}.tsv").is_file()]
     return [str(lang) for lang in _as_list(value, f"{where}.languages")]

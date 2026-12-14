@@ -69,6 +69,7 @@ class SummaryRow:
     level: str
     language: str | None
     language_name: str
+    script_group: str | None
     runner: str | None
     samples: int
     wer: float
@@ -269,6 +270,7 @@ def _summary_row(
         level=level,
         language=language_code,
         language_name=language.name,
+        script_group=language.script_group,
         runner=first.get("runner"),
         samples=scores.samples,
         wer=scores.wer,

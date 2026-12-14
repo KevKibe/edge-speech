@@ -1,16 +1,15 @@
 # Local dataset adapters. Adding a dataset = adding an entry here and an adapter in data.py.
 #
 #   adapter:      loader in edge_speech.data.ADAPTERS
-#   root:         directory with one subdirectory per Common Voice locale (relative = repo root)
+#   root:         directory with one subdirectory per language key (relative = repo root)
 #   split:        split to evaluate
 #   text_column:  reference transcript column
-#   languages:    locales the dataset has; omit = every language in languages.yaml
+#   languages:    language keys the dataset has; omit = every language in languages.yaml
 
-cv27:
-  # Common Voice Scripted Speech 27.0, from the Mozilla Data Collective
-  # (scripts/download_cv.py extracts each locale to data/cv27/{locale}/).
-  # MP3 clips are decoded and resampled to 16 kHz mono.
-  adapter: cv27
-  root: data/cv27
+fleurs:
+  # FLEURS (google/fleurs on Hugging Face, CC-BY 4.0). scripts/download_fleurs.py writes
+  # data/fleurs/{config}/test.tsv and the sampled 16 kHz wav files next to it.
+  adapter: fleurs
+  root: data/fleurs
   split: test
-  text_column: sentence
+  text_column: raw_transcription

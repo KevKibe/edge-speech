@@ -46,48 +46,72 @@ def iter_samples(
     return ADAPTERS[spec.adapter](spec, dataset_lang, max_samples=max_samples, skip_idx=skip_idx, seed=seed)
 
 
-# --- Common Voice (local extract from the Mozilla Data Collective) -------------------------
+# --- FLEURS (google/fleurs, extracted by scripts/download_fleurs.py) -----------------------
 
 TARGET_SAMPLING_RATE = 16_000
+# {split}.tsv has no header; FLEURS' own loading script reads it with these columns.
+FLEURS_COLUMNS = ("id", "file_name", "raw_transcription", "transcription", "chars", "num_samples", "gender")
+FLEURS_SAMPLING_RATE = 16_000  # num_samples is counted at this rate
 
 
 @dataclass(frozen=True)
 class Clip:
-    path: str  # file name under clips/, also the clip id
-    sentence: str
+    file_name: str  # wav file name, also the clip id
+    sentence_id: str  # FLEURS `id`: the same sentence can have several recordings
+    reference: str
+    duration_s: float
 
 
-def read_tsv(path: Path) -> list[dict[str, str]]:
-    # Common Voice sentences contain bare quotes, so quoting must be off.
+def read_fleurs_tsv(path: Path) -> list[dict[str, str]]:
+    # Transcriptions contain bare quotes, so quoting must be off.
     with open(path, "r", encoding="utf-8", newline="") as f:
-        return list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+        rows = list(csv.DictReader(f, fieldnames=FLEURS_COLUMNS, delimiter="\t", quoting=csv.QUOTE_NONE))
+    for number, row in enumerate(rows, start=1):
+        if None in row or row.get("gender") is None:
+            raise ValueError(f"{path}:{number}: expected {len(FLEURS_COLUMNS)} tab-separated columns")
+    return rows
 
 
 def split_clips(spec: DatasetSpec, dataset_lang: str, split: str | None = None) -> list[Clip]:
     split = split or spec.split
     tsv = spec.lang_dir(dataset_lang) / f"{split}.tsv"
     if not tsv.is_file():
-        raise FileNotFoundError(f"{tsv} missing: download {dataset_lang} with scripts/download_cv.py")
+        raise FileNotFoundError(f"{tsv} missing: download {dataset_lang} with scripts/download_fleurs.py")
     clips = []
-    for row in read_tsv(tsv):
-        sentence = (row.get(spec.text_column) or "").strip()
-        if sentence and row.get("path"):
-            clips.append(Clip(path=row["path"], sentence=sentence))
-    return sorted(clips, key=lambda clip: clip.path)
+    for row in read_fleurs_tsv(tsv):
+        reference = (row.get(spec.text_column) or "").strip()
+        if reference and row["file_name"]:
+            clips.append(Clip(
+                file_name=row["file_name"], sentence_id=row["id"], reference=reference,
+                duration_s=int(row["num_samples"]) / FLEURS_SAMPLING_RATE,
+            ))
+    return clips
+
+
+def _sentence_order(sentence_id: str) -> tuple[int, str]:
+    return (int(sentence_id), "") if sentence_id.isdigit() else (-1, sentence_id)
 
 
 def sample_clips(
     spec: DatasetSpec, dataset_lang: str, n: int | None, seed: int, split: str | None = None
 ) -> list[Clip]:
-    """Fixed-seed random sample of n clips (the whole split if smaller or n is None).
+    """Fixed-seed sample of n distinct sentences, one recording each (all sentences if fewer or n is None).
 
-    The order is one fixed permutation per (seed, locale, split), and a sample of n is its
-    first n clips, so smaller samples are subsets of larger ones.
+    One RNG per (seed, language, split) first picks one recording of every sentence (sentences in
+    id order, recordings in file-name order), then shuffles the sentences once. A sample of n is
+    the first n, so smaller samples are prefixes of larger ones.
     """
     split = split or spec.split
-    clips = split_clips(spec, dataset_lang, split)
-    random.Random(f"{seed}/{dataset_lang}/{split}").shuffle(clips)
-    return clips if n is None else clips[:n]
+    by_sentence: dict[str, list[Clip]] = {}
+    for clip in split_clips(spec, dataset_lang, split):
+        by_sentence.setdefault(clip.sentence_id, []).append(clip)
+    rng = random.Random(f"{seed}/{dataset_lang}/{split}")
+    chosen = [
+        rng.choice(sorted(by_sentence[sentence_id], key=lambda clip: clip.file_name))
+        for sentence_id in sorted(by_sentence, key=_sentence_order)
+    ]
+    rng.shuffle(chosen)
+    return chosen if n is None else chosen[:n]
 
 
 def load_audio(path: Path) -> tuple[np.ndarray, int]:
@@ -98,7 +122,17 @@ def load_audio(path: Path) -> tuple[np.ndarray, int]:
     return np.ascontiguousarray(audio, dtype=np.float32), TARGET_SAMPLING_RATE
 
 
-def _iter_cv27(
+def check_audio(spec: DatasetSpec, dataset_lang: str, n: int | None, seed: int) -> None:
+    """Raise FileNotFoundError, before any model loads, if a sampled clip's audio is missing."""
+    lang_dir = spec.lang_dir(dataset_lang)
+    missing = [clip.file_name for clip in sample_clips(spec, dataset_lang, n, seed)
+               if not (lang_dir / clip.file_name).is_file()]
+    if missing:
+        raise FileNotFoundError(f"{len(missing)} sampled clip(s) missing from {lang_dir} (e.g. {missing[0]}): "
+                                f"run scripts/download_fleurs.py --languages {dataset_lang}")
+
+
+def _iter_fleurs(
     spec: DatasetSpec,
     dataset_lang: str,
     *,
@@ -106,12 +140,15 @@ def _iter_cv27(
     skip_idx: frozenset[int],
     seed: int,
 ) -> Iterator[Sample]:
-    clips_dir = spec.lang_dir(dataset_lang) / "clips"
+    lang_dir = spec.lang_dir(dataset_lang)
     for idx, clip in enumerate(sample_clips(spec, dataset_lang, max_samples, seed)):
         if idx in skip_idx:
             continue
-        audio, sampling_rate = load_audio(clips_dir / clip.path)
-        yield Sample(idx=idx, sample_id=clip.path, audio=audio, sampling_rate=sampling_rate, reference=clip.sentence)
+        path = lang_dir / clip.file_name
+        if not path.is_file():
+            raise FileNotFoundError(f"{path} missing: run scripts/download_fleurs.py --languages {dataset_lang}")
+        audio, sampling_rate = load_audio(path)
+        yield Sample(idx=idx, sample_id=clip.file_name, audio=audio, sampling_rate=sampling_rate, reference=clip.reference)
 
 
-ADAPTERS["cv27"] = _iter_cv27
+ADAPTERS["fleurs"] = _iter_fleurs

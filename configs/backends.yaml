@@ -5,7 +5,7 @@
 #                  iso1      -> pass the ISO 639-1 code
 #                  none      -> don't pass -l
 #   languages:     codes the backend accepts, in its own style. Omit (or null) = any language.
-#   lang_aliases:  Common Voice locale -> backend-specific code, overriding lang_style.
+#   lang_aliases:  language key -> backend-specific code, overriding lang_style.
 #                  null = run without a language code.
 #   options:       run defaults, overridable per run in a sweep:
 #                    gpu (bool, default false), vad (bool), chunk_seconds (float|null),
@@ -19,23 +19,8 @@ omniasr:
 
 omniasr-llm:
   # The LLM conditions on the language. Codes must be in omnilingual-asr's supported_langs
-  # (models/wav2vec2_llama/lang_ids.py). CrispASR silently falls back to eng_Latn
-  # conditioning for any code it can't find, so a wrong code here is not an error.
+  # (models/wav2vec2_llama/lang_ids.py); every omni_code in languages.yaml is. CrispASR
+  # silently falls back to eng_Latn conditioning for any code it can't find, so a wrong code
+  # here is not an error.
   lang_style: omni_code
   languages: null
-  lang_aliases:
-    tw: aka_Latn   # twi_Latn is not in supported_langs; Twi is a variety of Akan
-    zgh: null      # zgh_Tfng is not in supported_langs. With no code, CrispASR v0.8.55
-                   # conditions on eng_Latn (it has no language-free path): see README.
-
-omniasr-llm-zs:
-  # omniASR-LLM-7B-ZS, the zero-shot model. It is trained to condition on a few audio/text
-  # example pairs from the target language; CrispASR v0.8.55 has no way to pass them, so it
-  # runs on the audio alone. Its own backend keeps its results apart from omniasr-llm.
-  # The code is passed so crispasr doesn't load a language-ID model; the runtime only uses it
-  # if the checkpoint has language embeddings.
-  lang_style: omni_code
-  languages: null
-  lang_aliases:
-    tw: aka_Latn
-    zgh: null

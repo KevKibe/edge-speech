@@ -1,11 +1,11 @@
 # Smoke test: 5 clips per downloaded language on the smallest quant (Q2_K) of omniASR-CTC-3B
-# and omniASR-LLM-3B. Same clips as the paper sweeps (the first 5 of their 150).
+# and omniASR-LLM-3B. Same clips as the paper sweeps (the first 5 of their 100).
 #
 #   scripts/make_models.sh --size 3B
-#   uv run edge-speech-eval --sweep configs/sweeps/cv27_smoke_3b.yaml
+#   uv run edge-speech-eval --sweep configs/sweeps/fleurs_smoke_3b.yaml
 #   uv run edge-speech-analyze --results-dir results/smoke-3b
 defaults:
-  dataset: cv27
+  dataset: fleurs
   languages: downloaded
   max_samples: 5
   seed: 2027
