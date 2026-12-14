@@ -6,8 +6,12 @@ The fixture's speech is cut from tests/data/jfk.wav (no FLEURS audio). It sits u
 because the language key must be in configs/languages.yaml; the language plays no part here.
 Sentence 1 has two recordings, so a sample holds two clips."""
 
+import importlib.util
 import json
 import shutil
+import subprocess
+import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -45,6 +49,24 @@ def test_sample_is_seeded_nested_and_one_per_sentence(registry_dir: Path) -> Non
     assert sample_clips(dataset, LANG, 1, seed=2027) == full[:1]    # smaller samples are prefixes
     assert sorted(clip.sentence_id for clip in full) == ["1", "2"]  # one recording per sentence
     assert len(sample_clips(dataset, LANG, 100, seed=2027)) == 2    # every sentence when fewer than the cap
+
+
+def test_download_status_runs_offline(registry_dir: Path) -> None:
+    script = REPO / "scripts" / "download_fleurs.py"
+    subprocess.run([sys.executable, str(script), "--status", "--registry-dir", str(registry_dir),
+                    "--languages", LANG], check=True)
+
+
+def test_download_extracts_only_sampled_clips(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location("download_fleurs", REPO / "scripts" / "download_fleurs.py")
+    download_fleurs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(download_fleurs)
+    archive = tmp_path / "test.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:  # members are matched by base name, whatever the folder
+        for name in ("1001.wav", "1003.wav"):
+            tar.add(FIXTURE / LANG / name, arcname=f"test/{name}")
+    left = download_fleurs.extract_clips(archive, {"1003.wav"}, tmp_path / "out")
+    assert not left and [path.name for path in (tmp_path / "out").iterdir()] == ["1003.wav"]
 
 
 def test_evaluate_resume_and_analyze(registry_dir: Path, tmp_path: Path) -> None:
