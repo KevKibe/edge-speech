@@ -4,9 +4,9 @@ Same 100 FLEURS clips per language, same normalization and same corpus WER/CER/R
 edge-speech-eval, so the numbers line up with results/fleurs/. Runs CTC 300M -> 7B, then LLM 300M -> 7B,
 on every language. Defaults to the v1 checkpoints, the ones the GGUF models were converted from.
 
-  uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --delete-after        # everything, bf16, one model on disk at a time
-  uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --dtype float32       # same precision as the F32 GGUF
-  uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --sizes 300M --languages sw_ke yo_ng
+  uv run --with omnilingual-asr --with torchaudio==2.8.0 --with "pyarrow<26" scripts/eval_gpu.py --delete-after        # everything, bf16, one model on disk at a time
+  uv run --with omnilingual-asr --with torchaudio==2.8.0 --with "pyarrow<26" scripts/eval_gpu.py --dtype float32       # same precision as the F32 GGUF
+  uv run --with omnilingual-asr --with torchaudio==2.8.0 --with "pyarrow<26" scripts/eval_gpu.py --sizes 300M --languages sw_ke yo_ng
 
 Writes results/gpu/fleurs/{lang}/{card}-{dtype}.{jsonl,summary.json} and results/gpu/summary.csv.
 Finished jobs are skipped on re-run.

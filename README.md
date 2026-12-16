@@ -75,14 +75,15 @@ apt-get update && apt-get install -y libopenblas-dev
 apt-get install -y libtbb12 libsndfile1   
 uv sync
 uv run scripts/download_fleurs.py                                   # if the data isn't there yet
-uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --delete-after    # all models and languages, bf16
-uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --dtype float32   # same precision as the F32 GGUF
-uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --kinds CTC --sizes 300M 1B --languages sw_ke yo_ng
+uv run --with omnilingual-asr --with torchaudio==2.8.0 --with "pyarrow<26" scripts/eval_gpu.py --delete-after    # all models and languages, bf16
+uv run --with omnilingual-asr --with torchaudio==2.8.0 --with "pyarrow<26" scripts/eval_gpu.py --dtype float32   # same precision as the F32 GGUF
+uv run --with omnilingual-asr --with torchaudio==2.8.0 --with "pyarrow<26" scripts/eval_gpu.py --kinds CTC --sizes 300M 1B --languages sw_ke yo_ng
 ```
 
-omnilingual-asr's fairseq2 pins torch 2.8.0 but leaves torchaudio unpinned, so `torchaudio==2.8.0`
-is needed: without it uv installs a newer torchaudio that fails to load (`undefined symbol:
-torch_library_impl`).
+The two pins keep the environment consistent with omnilingual-asr's fairseq2 (≤ 0.6.0), which needs
+torch 2.8.0 and numpy 1.x but doesn't pin the rest. `torchaudio==2.8.0`: newer torchaudio fails to
+load on torch 2.8.0 (`undefined symbol: torch_library_impl`). `pyarrow<26`: pyarrow 26 requires
+NumPy 2 (`pyarrow requires NumPy 2.0 or newer, found 1.26.4`).
 
 Results land in `results/gpu/`:
 
