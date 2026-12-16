@@ -18,11 +18,13 @@ import argparse
 import csv
 import gc
 import json
+import math
 import os
 import shutil
 import time
 from pathlib import Path
 
+import numpy as np
 import torch
 from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
 
@@ -31,6 +33,7 @@ from edge_speech.data import load_audio, sample_clips
 from edge_speech.metrics import corpus_scores
 
 SIZES = ["300M", "1B", "3B", "7B"]
+MAX_PIECE_S = 35.0  # clips longer than this are split (pipeline limit: under 40 s)
 
 
 def fairseq2_cache() -> Path:
@@ -47,17 +50,36 @@ def cache_entries() -> set[Path]:
     return set(cache.iterdir()) if cache.is_dir() else set()
 
 
+def split_long(audio, sr):
+    """Split a clip over MAX_PIECE_S into near-equal pieces (the pipeline rejects audio of 40 s or more).
+
+    Each cut goes at the quietest 20 ms within 2 s of an even split point, so words are rarely cut.
+    Pieces are at most MAX_PIECE_S + 2 s long.
+    """
+    n = math.ceil(len(audio) / (MAX_PIECE_S * sr))
+    frame, window = int(0.02 * sr), int(2 * sr)
+    cuts = []
+    for k in range(1, n):
+        lo = k * len(audio) // n - window
+        energy = np.convolve(audio[lo : lo + 2 * window] ** 2, np.ones(frame), "valid")
+        cuts.append(lo + int(energy.argmin()) + frame // 2)
+    return np.split(audio, cuts)
+
+
 def transcribe_timed(pipe, batch, lang):
-    """Run one batch; return predictions and wall time (GPU work included)."""
+    """Run one batch; return one prediction per clip (pieces joined), pieces per clip, and wall time."""
+    pieces = [split_long(a, sr) for a, sr, _ in batch]
+    inputs = [{"waveform": p, "sample_rate": sr} for ps, (_, sr, _) in zip(pieces, batch) for p in ps]
     torch.cuda.synchronize()
     start = time.perf_counter()
-    out = pipe.transcribe(
-        [{"waveform": torch.from_numpy(a), "sample_rate": sr} for a, sr, _ in batch],
-        lang=None if lang is None else [lang] * len(batch),
-        batch_size=len(batch),
-    )
+    out = pipe.transcribe(inputs, lang=None if lang is None else [lang] * len(inputs), batch_size=len(batch))
     torch.cuda.synchronize()
-    return out, time.perf_counter() - start
+    wall = time.perf_counter() - start
+    preds, pos = [], 0
+    for ps in pieces:
+        preds.append(" ".join(out[pos : pos + len(ps)]))
+        pos += len(ps)
+    return preds, [len(ps) for ps in pieces], wall
 
 
 def run_job(pipe, spec, lang_key, omni_code, is_llm, args, out_dir):
@@ -69,13 +91,14 @@ def run_job(pipe, spec, lang_key, omni_code, is_llm, args, out_dir):
     records = []
     for i in range(0, len(audio), args.batch_size):
         batch = audio[i : i + args.batch_size]
-        preds, wall = transcribe_timed(pipe, batch, lang)
+        preds, n_pieces, wall = transcribe_timed(pipe, batch, lang)
         total = sum(len(a) / sr for a, sr, _ in batch)
-        for j, ((a, sr, clip), pred) in enumerate(zip(batch, preds)):
+        for j, ((a, sr, clip), pred, n) in enumerate(zip(batch, preds, n_pieces)):
             dur = len(a) / sr
             records.append({
                 "idx": i + j, "sample_id": clip.file_name, "reference": clip.reference,
                 "prediction": pred, "duration": dur, "latency": wall * dur / total,  # batch time split by duration
+                "pieces": n,  # > 1: clip was split for the pipeline's 40 s limit
             })
 
     out_dir.mkdir(parents=True, exist_ok=True)

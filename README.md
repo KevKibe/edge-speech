@@ -98,7 +98,7 @@ Checkpoints download to `~/.cache/fairseq2/assets/` (or `$FAIRSEQ2_CACHE_DIR`) o
 is on disk at a time (about 50 GB peak instead of about 120 GB). It only deletes what the run itself
 downloaded. Other options: `--v2` for the
 `*_v2` checkpoints, `--batch-size` (default 1, which matches the CPU runs' per-clip timing). The
-7B LLM needs about 17 GiB of VRAM, and the pipeline only accepts clips shorter than 40 s. Unlike
+7B LLM needs about 17 GiB of VRAM, and the pipeline only accepts clips shorter than 40 s, so the 5 sampled clips longer than 35 s (3 Hausa, 1 Igbo, 1 Somali) are split at quiet points and the transcripts joined (`pieces` in the jsonl). Unlike
 the CPU runs, the LLM models are conditioned on the correct language code (see the known issue
 under [Languages](#languages)). Runs resume: finished jobs are skipped.
 
