@@ -72,7 +72,7 @@ defaults to the v1 checkpoints that the GGUF models were converted from.
 ```bash
 uv sync
 uv run scripts/download_fleurs.py                                   # if the data isn't there yet
-uv run --with omnilingual-asr scripts/eval_gpu.py                   # all models and languages, bf16
+uv run --with omnilingual-asr scripts/eval_gpu.py --delete-after    # all models and languages, bf16
 uv run --with omnilingual-asr scripts/eval_gpu.py --dtype float32   # same precision as the F32 GGUF
 uv run --with omnilingual-asr scripts/eval_gpu.py --kinds CTC --sizes 300M 1B --languages sw_ke yo_ng
 ```
@@ -85,7 +85,10 @@ fleurs/{language}/{card}-{dtype}.summary.json   corpus WER/CER, RTFx, load time,
 summary.csv                                     one row per model × language
 ```
 
-Checkpoints download to `~/.cache/fairseq2/assets/` on first use. Other options: `--v2` for the
+Checkpoints download to `~/.cache/fairseq2/assets/` (or `$FAIRSEQ2_CACHE_DIR`) on first use.
+`--delete-after` deletes each model's download once all its languages are done, so only one model
+is on disk at a time (about 50 GB peak instead of about 120 GB). It only deletes what the run itself
+downloaded. Other options: `--v2` for the
 `*_v2` checkpoints, `--batch-size` (default 1, which matches the CPU runs' per-clip timing). The
 7B LLM needs about 17 GiB of VRAM, and the pipeline only accepts clips shorter than 40 s. Unlike
 the CPU runs, the LLM models are conditioned on the correct language code (see the known issue

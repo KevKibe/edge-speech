@@ -4,7 +4,7 @@ Same 100 FLEURS clips per language, same normalization and same corpus WER/CER/R
 edge-speech-eval, so the numbers line up with results/fleurs/. Runs CTC 300M -> 7B, then LLM 300M -> 7B,
 on every language. Defaults to the v1 checkpoints, the ones the GGUF models were converted from.
 
-  uv run --with omnilingual-asr scripts/eval_gpu.py                       # everything, bf16
+  uv run --with omnilingual-asr scripts/eval_gpu.py --delete-after        # everything, bf16, one model on disk at a time
   uv run --with omnilingual-asr scripts/eval_gpu.py --dtype float32       # same precision as the F32 GGUF
   uv run --with omnilingual-asr scripts/eval_gpu.py --sizes 300M --languages sw_ke yo_ng
 
@@ -18,6 +18,8 @@ import argparse
 import csv
 import gc
 import json
+import os
+import shutil
 import time
 from pathlib import Path
 
@@ -29,6 +31,20 @@ from edge_speech.data import load_audio, sample_clips
 from edge_speech.metrics import corpus_scores
 
 SIZES = ["300M", "1B", "3B", "7B"]
+
+
+def fairseq2_cache() -> Path:
+    """Where fairseq2 downloads checkpoints (same lookup order as fairseq2.assets.dirs)."""
+    if os.environ.get("FAIRSEQ2_CACHE_DIR"):
+        return Path(os.environ["FAIRSEQ2_CACHE_DIR"]).expanduser()
+    if os.environ.get("XDG_CACHE_HOME"):
+        return Path(os.environ["XDG_CACHE_HOME"]).expanduser() / "fairseq2/assets"
+    return Path("~/.cache/fairseq2/assets").expanduser()
+
+
+def cache_entries() -> set[Path]:
+    cache = fairseq2_cache()
+    return set(cache.iterdir()) if cache.is_dir() else set()
 
 
 def transcribe_timed(pipe, batch, lang):
@@ -79,6 +95,9 @@ def main():
     p.add_argument("--max-samples", type=int, default=100)
     p.add_argument("--seed", type=int, default=2027)
     p.add_argument("--out", type=Path, default=Path("results/gpu"))
+    p.add_argument("--delete-after", action="store_true",
+                   help="delete each model's downloaded checkpoint once its languages are done "
+                        "(only files this run downloaded; anything cached before is kept)")
     args = p.parse_args()
 
     if not torch.cuda.is_available():
@@ -96,6 +115,7 @@ def main():
             todo = [l for l in languages
                     if not (args.out / "fleurs" / l / f"{args.label}.summary.json").is_file()]
             if todo:
+                cached_before = cache_entries()
                 torch.cuda.reset_peak_memory_stats()
                 t0 = time.perf_counter()
                 pipe = ASRInferencePipeline(model_card=card, device="cuda", dtype=getattr(torch, args.dtype))
@@ -122,6 +142,10 @@ def main():
                 del pipe
                 gc.collect()
                 torch.cuda.empty_cache()
+                if args.delete_after:
+                    for entry in cache_entries() - cached_before:
+                        print(f"delete {entry}")
+                        shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
 
     if rows:
         cols = ["model", "kind", "size", "dtype", "language", "samples", "wer", "cer", "rtf", "rtfx",
