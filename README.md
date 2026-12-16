@@ -61,6 +61,36 @@ uv run edge-speech-analyze                          # -> results/fleurs/
 
 Run one model size at a time and delete its models once its sweeps are done.
 
+## GPU reference runs
+
+To compare against GPU, [scripts/eval_gpu.py](scripts/eval_gpu.py) runs the original PyTorch
+checkpoints through Meta's [omnilingual-asr](https://github.com/facebookresearch/omnilingual-asr)
+pipeline on a CUDA GPU. It uses the same FLEURS clips, normalization and WER/CER/RTFx as the CPU
+sweeps. It runs omniASR-CTC 300M → 7B, then omniASR-LLM 300M → 7B, on all 12 languages, and
+defaults to the v1 checkpoints that the GGUF models were converted from.
+
+```bash
+uv sync
+uv run scripts/download_fleurs.py                                   # if the data isn't there yet
+uv run --with omnilingual-asr scripts/eval_gpu.py                   # all models and languages, bf16
+uv run --with omnilingual-asr scripts/eval_gpu.py --dtype float32   # same precision as the F32 GGUF
+uv run --with omnilingual-asr scripts/eval_gpu.py --kinds CTC --sizes 300M 1B --languages sw_ke yo_ng
+```
+
+Results land in `results/gpu/`:
+
+```
+fleurs/{language}/{card}-{dtype}.jsonl          one record per utterance
+fleurs/{language}/{card}-{dtype}.summary.json   corpus WER/CER, RTFx, load time, peak VRAM
+summary.csv                                     one row per model × language
+```
+
+Checkpoints download to `~/.cache/fairseq2/assets/` on first use. Other options: `--v2` for the
+`*_v2` checkpoints, `--batch-size` (default 1, which matches the CPU runs' per-clip timing). The
+7B LLM needs about 17 GiB of VRAM, and the pipeline only accepts clips shorter than 40 s. Unlike
+the CPU runs, the LLM models are conditioned on the correct language code (see the known issue
+under [Languages](#languages)). Runs resume: finished jobs are skipped.
+
 ## What's where
 
 | Path | What it does |
@@ -71,6 +101,7 @@ Run one model size at a time and delete its models once its sweeps are done.
 | [build_binary.sh](build_binary.sh) | Builds the pinned CrispASR from source into `bin/` |
 | `edge-speech-eval` ([evaluate.py](src/edge_speech/evaluate.py)) | Runs a sweep: transcribes, scores and times every job; resumable |
 | `edge-speech-analyze` ([analysis.py](src/edge_speech/analysis.py)) | Bootstrap CIs, paired tests vs F32, tables and plots |
+| [scripts/eval_gpu.py](scripts/eval_gpu.py) | GPU reference runs with the PyTorch checkpoints: WER, CER, RTFx per model × language |
 | [configs/sweeps/](configs/sweeps/) | What to run: one sweep per model (`fleurs_omniasr_*`) and one smoke sweep per size (`fleurs_smoke_*`) |
 | [configs/languages.yaml](configs/languages.yaml) | FLEURS config → language name, omniASR code, script group |
 | [configs/backends.yaml](configs/backends.yaml) | The two backends: `omniasr` (CTC) and `omniasr-llm` |
