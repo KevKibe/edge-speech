@@ -70,12 +70,19 @@ sweeps. It runs omniASR-CTC 300M → 7B, then omniASR-LLM 300M → 7B, on all 12
 defaults to the v1 checkpoints that the GGUF models were converted from.
 
 ```bash
+apt-get install -y software-properties-common && add-apt-repository -y universe
+apt-get update && apt-get install -y libopenblas-dev
+apt-get install -y libtbb12 libsndfile1   
 uv sync
 uv run scripts/download_fleurs.py                                   # if the data isn't there yet
-uv run --with omnilingual-asr scripts/eval_gpu.py --delete-after    # all models and languages, bf16
-uv run --with omnilingual-asr scripts/eval_gpu.py --dtype float32   # same precision as the F32 GGUF
-uv run --with omnilingual-asr scripts/eval_gpu.py --kinds CTC --sizes 300M 1B --languages sw_ke yo_ng
+uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --delete-after    # all models and languages, bf16
+uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --dtype float32   # same precision as the F32 GGUF
+uv run --with omnilingual-asr --with torchaudio==2.8.0 scripts/eval_gpu.py --kinds CTC --sizes 300M 1B --languages sw_ke yo_ng
 ```
+
+omnilingual-asr's fairseq2 pins torch 2.8.0 but leaves torchaudio unpinned, so `torchaudio==2.8.0`
+is needed: without it uv installs a newer torchaudio that fails to load (`undefined symbol:
+torch_library_impl`).
 
 Results land in `results/gpu/`:
 
