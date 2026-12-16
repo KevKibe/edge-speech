@@ -1,0 +1,23 @@
+{
+  "samples": 100,
+  "ref_words": 2664,
+  "ref_chars": 12941,
+  "wer": 0.4159159159159159,
+  "cer": 0.1535430028591299,
+  "substitutions": 822,
+  "deletions": 108,
+  "insertions": 178,
+  "total_audio_s": 1764.5400000000006,
+  "total_latency_s": 146.4800065146992,
+  "rtf": 0.08301314026018064,
+  "rtfx": 12.046285646655333,
+  "model": "omniASR_LLM_1B",
+  "kind": "LLM",
+  "size": "1B",
+  "dtype": "bfloat16",
+  "language": "ig_ng",
+  "batch_size": 1,
+  "gpu": "NVIDIA RTX PRO 4000 Blackwell",
+  "load_s": 56.039334366912954,
+  "peak_vram_gb": 5.0415849685668945
+}

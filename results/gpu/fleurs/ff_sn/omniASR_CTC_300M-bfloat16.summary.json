@@ -1,0 +1,23 @@
+{
+  "samples": 100,
+  "ref_words": 2196,
+  "ref_chars": 11485,
+  "wer": 0.5505464480874317,
+  "cer": 0.17187636047017849,
+  "substitutions": 874,
+  "deletions": 235,
+  "insertions": 100,
+  "total_audio_s": 1360.0799999999997,
+  "total_latency_s": 2.08878509234637,
+  "rtf": 0.0015357810513693096,
+  "rtfx": 651.1344824240377,
+  "model": "omniASR_CTC_300M",
+  "kind": "CTC",
+  "size": "300M",
+  "dtype": "bfloat16",
+  "language": "ff_sn",
+  "batch_size": 1,
+  "gpu": "NVIDIA RTX PRO 4000 Blackwell",
+  "load_s": 6.542215347988531,
+  "peak_vram_gb": 1.460191249847412
+}
