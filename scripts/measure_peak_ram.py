@@ -248,6 +248,8 @@ def main():
                 todo = [m for m in models if m.name not in done]
                 if not todo:
                     print(f"skip  {kind} {size}: already measured")
+                    if args.delete_after:  # files left by a run interrupted before its cleanup
+                        clean_variant(args.models_dir, kind, size)
                     continue
                 if args.build and not all(m.is_file() for m in todo):
                     clean_variant(args.models_dir, kind, size, keep_gguf=True)  # leftovers of a failed build
