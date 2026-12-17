@@ -113,7 +113,7 @@ under [Languages](#languages)). Runs resume: finished jobs are skipped.
 | `edge-speech-eval` ([evaluate.py](src/edge_speech/evaluate.py)) | Runs a sweep: transcribes, scores and times every job; resumable |
 | `edge-speech-analyze` ([analysis.py](src/edge_speech/analysis.py)) | Bootstrap CIs, paired tests vs F32, tables and plots |
 | [scripts/eval_gpu.py](scripts/eval_gpu.py) | GPU reference runs with the PyTorch checkpoints: WER, CER, RTFx per model × language |
-| [scripts/measure_peak_ram.py](scripts/measure_peak_ram.py) | Peak RSS of every GGUF model in crispasr on CPU (5 clips incl. the longest, 4 threads, one process at a time; Linux, needs GNU `time`). `--build --delete-after` builds, measures and deletes one variant at a time |
+| [scripts/measure_peak_ram.py](scripts/measure_peak_ram.py) | Peak RSS, RTFx and median per-clip RTF of every GGUF model in crispasr on CPU: 5 clips incl. the longest, 4 threads pinned to cores 0-3, 1 warm-up + 3 timed passes, one process at a time; logs CPU, crispasr version and commit (Linux: `taskset`, GNU `time`). `--build --delete-after` builds, measures and deletes one variant at a time |
 | [configs/sweeps/](configs/sweeps/) | What to run: one sweep per model (`fleurs_omniasr_*`) and one smoke sweep per size (`fleurs_smoke_*`) |
 | [configs/languages.yaml](configs/languages.yaml) | FLEURS config → language name, omniASR code, script group |
 | [configs/backends.yaml](configs/backends.yaml) | The two backends: `omniasr` (CTC) and `omniasr-llm` |
