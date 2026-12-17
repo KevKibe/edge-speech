@@ -6,7 +6,8 @@ the variant's GGUFs are deleted once all its levels are measured, so only one va
 ever on disk. Every model uses the same 5 FLEURS clips: the longest clip in the language's
 clips.seed2027.n100.tsv plus the first 4 others in sample order.
 
-Per model, one process at a time, each pinned to fixed cores (taskset -c 0-3):
+Per model, one process at a time, each pinned to fixed cores (taskset; default: the first --threads
+cores this process may use, e.g. 0-3, or the container's own cores if it is limited to others):
   peak RAM  crispasr CLI on the 5 clips under GNU time (/usr/bin/time -v); same flags as the CLI
             runner (src/edge_speech/runners.py): -ng, no language-ID model, no punctuation model.
   speed     crispasr Python bindings (as the session runner): load once, 1 untimed warm-up pass,
@@ -14,7 +15,8 @@ Per model, one process at a time, each pinned to fixed cores (taskset -c 0-3):
             wall-clock per pass, median of the passes; median per-clip RTF = median over clips of
             each clip's median RTF across the passes.
 Before each model the pinned cores are checked for other load; busy cores are waited on (60 s),
-then logged in the CSV (cores_busy_pct).
+then logged in the CSV (cores_busy_pct). The run stops at the first model that fails (error message
+in the CSV's error column), keeping its files so a re-run retries it without rebuilding.
 
   uv run scripts/measure_peak_ram.py                               # models already in models/
   uv run scripts/measure_peak_ram.py --build --delete-after        # build, measure, delete, next
@@ -69,7 +71,7 @@ MAX_RSS = re.compile(r"Maximum resident set size \(kbytes\):\s*(\d+)")
 FIELDS = ["kind", "size", "level", "model", "model_size_mb", "peak_rss_mb", "rtfx", "median_clip_rtf",
           "rtfx_passes", "load_s", "status", "threads", "cores", "cores_busy_pct", "cpu_model",
           "cpu_physical_cores", "crispasr_version", "crispasr_commit", "repo_commit", "language", "clips",
-          "audio_s", "longest_clip_s"]
+          "audio_s", "longest_clip_s", "error"]
 
 
 def pick_clips(tsv: Path, n: int) -> list[tuple[str, float]]:
@@ -143,6 +145,15 @@ def time_worker(job: dict) -> None:
     print(json.dumps({"load_s": load_s, "latencies": latencies[1:], "durations": [len(a) / sr for a, sr in audio]}))
 
 
+def one_line(text: str, limit: int = 400) -> str:
+    return " | ".join(line.strip() for line in text.strip().splitlines() if line.strip())[-limit:]
+
+
+def default_cores(threads: int) -> str:
+    """The first `threads` CPUs this process may run on (a container may be limited to e.g. 32-63)."""
+    return ",".join(str(c) for c in sorted(os.sched_getaffinity(0))[:threads])
+
+
 def measure(model: Path, backend: str, args, lang_code: str, wavs: list[Path], tmp: str) -> dict:
     pin = [TASKSET, "-c", args.cores]
     cmd = [*pin, GNU_TIME, "-v", str(args.crisp_bin), "--backend", backend, "-m", str(model), "-l", lang_code,
@@ -153,16 +164,14 @@ def measure(model: Path, backend: str, args, lang_code: str, wavs: list[Path], t
     rss = MAX_RSS.search(proc.stderr)
     result = {"peak_rss_mb": round(int(rss.group(1)) / 1024, 1) if rss else "",
               "status": "ok" if proc.returncode == 0 else f"rss run exit {proc.returncode}"}
-    if proc.returncode != 0:
-        print(f"error {model.name} (rss run): {proc.stderr.strip()[-500:]}")
-        return result
+    if proc.returncode != 0:  # crispasr's own message is what comes before GNU time's report
+        return result | {"peak_rss_mb": "", "error": one_line(proc.stderr.split("Command being timed:")[0])}
 
     job = {"model": str(model), "backend": backend, "lang": lang_code, "threads": args.threads,
            "repeats": args.repeats, "wavs": [str(w) for w in wavs]}
     proc = subprocess.run([*pin, sys.executable, __file__, "_time", json.dumps(job)], capture_output=True, text=True)
     if proc.returncode != 0:
-        print(f"error {model.name} (speed run): {proc.stderr.strip()[-500:]}")
-        return result | {"status": f"speed run exit {proc.returncode}"}
+        return result | {"status": f"speed run exit {proc.returncode}", "error": one_line(proc.stderr)}
     t = json.loads(proc.stdout.strip().splitlines()[-1])
     passes = [sum(t["durations"]) / sum(lat) for lat in t["latencies"]]
     clip_rtf = [statistics.median(lat[i] for lat in t["latencies"]) / d for i, d in enumerate(t["durations"])]
@@ -182,7 +191,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--language", default="luo_ke", help="FLEURS config whose clips to use")
     p.add_argument("--threads", type=int, default=4)
-    p.add_argument("--cores", default="0-3", help="taskset core list every process is pinned to")
+    p.add_argument("--cores", help="taskset core list to pin to (default: first --threads allowed cores)")
     p.add_argument("--repeats", type=int, default=3, help="timed passes after the warm-up")
     p.add_argument("--max-busy", type=float, default=10, help="%% load on the pinned cores that counts as busy")
     p.add_argument("--clips", type=int, default=5)
@@ -195,13 +204,21 @@ def main():
     p.add_argument("--out", type=Path, default=Path("results/peak_ram"))
     args = p.parse_args()
 
+    args.cores = args.cores or default_cores(args.threads)
     cores = parse_cores(args.cores)
+    allowed = os.sched_getaffinity(0)
+    if not set(cores) <= allowed:
+        raise SystemExit(f"--cores {args.cores} not all available to this process; allowed: {sorted(allowed)}")
     if len(cores) != args.threads:
         print(f"WARN  {args.threads} threads on {len(cores)} pinned cores ({args.cores})")
     if args.build and args.models_dir.resolve() != Path("models").resolve():
         raise SystemExit("--build writes to models/ (make_models.sh); don't combine it with --models-dir")
     if not Path(GNU_TIME).is_file():
         raise SystemExit(f"{GNU_TIME} not found (apt-get install -y time)")
+    check = subprocess.run([TASKSET, "-c", args.cores, GNU_TIME, "-v", "true"], capture_output=True, text=True)
+    if check.returncode != 0:
+        raise SystemExit(f"pinning/timing check failed ({TASKSET} -c {args.cores} {GNU_TIME} -v true): "
+                         f"{one_line(check.stderr)}")
     registry = load_registry()
     lang_code = registry.languages[args.language].omni_code
     lang_dir = registry.dataset("fleurs").lang_dir(args.language)
@@ -241,7 +258,10 @@ def main():
                                          f"{free:.0f} GiB free in {args.models_dir}: free space or skip this size")
                     print(f"build {kind} {size} (~{need:.0f} GiB needed, {free:.0f} GiB free)")
                     build = subprocess.run(["scripts/make_models.sh", "--size", size, kind, "--delete-source"])
-                    if build.returncode != 0:
+                    if build.returncode != 0 and all(m.is_file() for m in models):
+                        print(f"WARN  make_models.sh exited {build.returncode} but every {kind} {size} GGUF "
+                              "was made; measuring them")
+                    elif build.returncode != 0:
                         clean_variant(args.models_dir, kind, size)
                         raise SystemExit(f"building {kind} {size} failed (exit {build.returncode}); "
                                          "its files were deleted. Fix the error above and re-run.")
@@ -257,6 +277,9 @@ def main():
                     print(f"done  {model.name}: {row['peak_rss_mb']} MB peak RSS, RTFx {row.get('rtfx', '')}")
                     rows = [r for r in rows if r["model"] != model.name] + [row]
                     write_csv(out_csv, rows)
+                    if row["status"] != "ok":
+                        raise SystemExit(f"{model.name} failed ({row['status']}): {row.get('error', '')}\n"
+                                         f"Stopped; {kind} {size} files kept so a re-run retries without rebuilding.")
 
                 if args.delete_after:
                     clean_variant(args.models_dir, kind, size)

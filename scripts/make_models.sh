@@ -135,4 +135,4 @@ done
 # Size and bits per weight of every model file present, not only those made in this run.
 uv run python -m edge_speech.gguf_info "$MODELS_DIR"/omniasr-*.gguf >"$LOG"
 log "model sizes and bits per weight -> $LOG"
-column -t -s $'\t' "$LOG" | cut -c1-160
+if command -v column >/dev/null; then column -t -s $'\t' "$LOG" | cut -c1-160; else cat "$LOG"; fi
