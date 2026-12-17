@@ -33,6 +33,7 @@ import csv
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -47,6 +48,23 @@ KINDS = {"ctc": "omniasr", "llm": "omniasr-llm"}  # model kind -> crispasr backe
 SIZES = ["300M", "1B", "3B", "7B"]
 LEVELS = ["f32", "f16", "q8_0", "q5_k", "q4_k", "q3_k", "q2_k"]
 TASKSET, GNU_TIME = "taskset", "/usr/bin/time"
+# F32 GGUF size (GiB), measured in earlier runs; LLM 7B estimated (LLM = CTC + ~4.85 GiB decoder).
+# A build holds the checkpoint (~F32 size), F32 and F16 at once: ~2.5x F32 of free disk.
+F32_GIB = {("ctc", "300M"): 1.21, ("ctc", "1B"): 3.63, ("ctc", "3B"): 11.48, ("ctc", "7B"): 24.23,
+           ("llm", "300M"): 6.06, ("llm", "1B"): 8.48, ("llm", "3B"): 16.30, ("llm", "7B"): 29.1}
+
+
+def clean_variant(models_dir: Path, kind: str, size: str, keep_gguf: bool = False) -> None:
+    """Delete a variant's checkpoint, unfinished .tmp files and, unless keep_gguf, its GGUFs."""
+    paths = [*models_dir.glob(f"omniasr-{kind}-{size.lower()}-*.gguf{'.tmp' if keep_gguf else '*'}"),
+             models_dir / "src" / f"omniASR-{kind.upper()}-{size}"]
+    for path in paths:
+        if path.is_dir():
+            print(f"delete {path}/")
+            shutil.rmtree(path)
+        elif path.exists():
+            print(f"delete {path}")
+            path.unlink()
 MAX_RSS = re.compile(r"Maximum resident set size \(kbytes\):\s*(\d+)")
 FIELDS = ["kind", "size", "level", "model", "model_size_mb", "peak_rss_mb", "rtfx", "median_clip_rtf",
           "rtfx_passes", "load_s", "status", "threads", "cores", "cores_busy_pct", "cpu_model",
@@ -215,8 +233,18 @@ def main():
                     print(f"skip  {kind} {size}: already measured")
                     continue
                 if args.build and not all(m.is_file() for m in todo):
-                    print(f"build {kind} {size}")
-                    subprocess.run(["scripts/make_models.sh", "--size", size, kind, "--delete-source"], check=False)
+                    clean_variant(args.models_dir, kind, size, keep_gguf=True)  # leftovers of a failed build
+                    need = 2.5 * F32_GIB[(kind, size)] + 1
+                    free = shutil.disk_usage(args.models_dir.resolve()).free / 2**30
+                    if free < need:
+                        raise SystemExit(f"{kind} {size} needs ~{need:.0f} GiB free to build, "
+                                         f"{free:.0f} GiB free in {args.models_dir}: free space or skip this size")
+                    print(f"build {kind} {size} (~{need:.0f} GiB needed, {free:.0f} GiB free)")
+                    build = subprocess.run(["scripts/make_models.sh", "--size", size, kind, "--delete-source"])
+                    if build.returncode != 0:
+                        clean_variant(args.models_dir, kind, size)
+                        raise SystemExit(f"building {kind} {size} failed (exit {build.returncode}); "
+                                         "its files were deleted. Fix the error above and re-run.")
 
                 for model in todo:
                     if not model.is_file():
@@ -231,10 +259,7 @@ def main():
                     write_csv(out_csv, rows)
 
                 if args.delete_after:
-                    for model in models:
-                        if model.is_file():
-                            print(f"delete {model}")
-                            model.unlink()
+                    clean_variant(args.models_dir, kind, size)
 
     if not rows:
         raise SystemExit(f"no models measured (none found in {args.models_dir}; try --build)")
