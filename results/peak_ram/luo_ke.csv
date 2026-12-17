@@ -1,0 +1,25 @@
+kind,size,level,model,model_size_mb,peak_rss_mb,rtfx,median_clip_rtf,rtfx_passes,load_s,status,threads,cores,cores_busy_pct,cpu_model,cpu_physical_cores,crispasr_version,crispasr_commit,repo_commit,language,clips,audio_s,longest_clip_s
+ctc,3B,f32,omniasr-ctc-3b-f32.gguf,11751.0,,,,,,rss run exit 1,4,0-3,1.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,3B,f16,omniasr-ctc-3b-f16.gguf,5878.7,,,,,,rss run exit 1,4,0-3,0.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,3B,q8_0,omniasr-ctc-3b-q8_0.gguf,3340.7,,,,,,rss run exit 1,4,0-3,9.3,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,3B,q5_k,omniasr-ctc-3b-q5_k.gguf,2325.5,,,,,,rss run exit 1,4,0-3,4.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,3B,q4_k,omniasr-ctc-3b-q4_k.gguf,1987.2,,,,,,rss run exit 1,4,0-3,3.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,3B,q3_k,omniasr-ctc-3b-q3_k.gguf,1627.6,,,,,,rss run exit 1,4,0-3,2.2,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,3B,q2_k,omniasr-ctc-3b-q2_k.gguf,1352.7,,,,,,rss run exit 1,4,0-3,3.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,300M,f32,omniasr-ctc-300m-f32.gguf,1241.8,,,,,,rss run exit 1,4,0-3,2.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,300M,f16,omniasr-ctc-300m-f16.gguf,621.6,,,,,,rss run exit 1,4,0-3,1.1,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,300M,q8_0,omniasr-ctc-300m-q8_0.gguf,387.6,,,,,,rss run exit 1,4,0-3,8.1,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,300M,q5_k,omniasr-ctc-300m-q5_k.gguf,294.0,,,,,,rss run exit 1,4,0-3,1.1,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,300M,q4_k,omniasr-ctc-300m-q4_k.gguf,262.8,,,,,,rss run exit 1,4,0-3,1.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,300M,q3_k,omniasr-ctc-300m-q3_k.gguf,229.7,,,,,,rss run exit 1,4,0-3,5.9,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,300M,q2_k,omniasr-ctc-300m-q2_k.gguf,204.3,,,,,,rss run exit 1,4,0-3,1.1,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,1B,f32,omniasr-ctc-1b-f32.gguf,3719.7,,,,,,rss run exit 1,4,0-3,6.9,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,1B,f16,omniasr-ctc-1b-f16.gguf,1861.5,,,,,,rss run exit 1,4,0-3,6.4,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,1B,q8_0,omniasr-ctc-1b-q8_0.gguf,1076.8,,,,,,rss run exit 1,4,0-3,3.2,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,1B,q5_k,omniasr-ctc-1b-q5_k.gguf,763.0,,,,,,rss run exit 1,4,0-3,10.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,1B,q4_k,omniasr-ctc-1b-q4_k.gguf,658.4,,,,,,rss run exit 1,4,0-3,5.1,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,1B,q3_k,omniasr-ctc-1b-q3_k.gguf,547.2,,,,,,rss run exit 1,4,0-3,2.1,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+ctc,1B,q2_k,omniasr-ctc-1b-q2_k.gguf,462.2,,,,,,rss run exit 1,4,0-3,6.0,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+llm,300M,f32,omniasr-llm-300m-f32.gguf,6209.0,,,,,,rss run exit 1,4,0-3,5.4,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+llm,300M,f16,omniasr-llm-300m-f16.gguf,3105.4,,,,,,rss run exit 1,4,0-3,8.7,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
+llm,300M,q8_0,omniasr-llm-300m-q8_0.gguf,1789.2,,,,,,rss run exit 1,4,0-3,9.1,AMD EPYC 9655 96-Core Processor,96,0.8.55,0e591b24,02ca1b25aa6a959e3d0eaeeda03b4c6a08a2564c,luo_ke,5,73.74,30.72
