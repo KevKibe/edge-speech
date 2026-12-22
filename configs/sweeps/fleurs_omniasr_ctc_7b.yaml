@@ -26,3 +26,5 @@ runs:
       - path: models/omniasr-ctc-7b-q8_0.gguf
       - path: models/omniasr-ctc-7b-q4_k.gguf
       - path: models/omniasr-ctc-7b-q3_k.gguf
+      - path: models/omniasr-ctc-7b-q2_k.gguf
+      - path: models/omniasr-ctc-7b-q5_k.gguf
