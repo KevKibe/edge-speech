@@ -1,0 +1,23 @@
+{
+  "samples": 100,
+  "ref_words": 2196,
+  "ref_chars": 11485,
+  "wer": 0.5050091074681239,
+  "cer": 0.1672616456247279,
+  "substitutions": 871,
+  "deletions": 180,
+  "insertions": 58,
+  "total_audio_s": 1360.0799999999997,
+  "total_latency_s": 34.02010912494734,
+  "rtf": 0.02501331474982894,
+  "rtfx": 39.97870774031813,
+  "model": "omniASR_CTC_7B",
+  "kind": "CTC",
+  "size": "7B",
+  "dtype": "bfloat16",
+  "language": "ff_sn",
+  "batch_size": 1,
+  "gpu": "NVIDIA RTX 2000 Ada Generation",
+  "load_s": 921.8069487079047,
+  "peak_vram_gb": 12.93999719619751
+}
