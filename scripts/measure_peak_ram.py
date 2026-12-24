@@ -21,6 +21,7 @@ in the CSV's error column), keeping its files so a re-run retries it without reb
   uv run scripts/measure_peak_ram.py                               # models already in models/
   uv run scripts/measure_peak_ram.py --build --delete-after        # build, measure, delete, next
   uv run scripts/measure_peak_ram.py --language lg_ug
+  uv run scripts/measure_peak_ram.py --kinds ctc --sizes 7B --levels f32 q8_0 q4_k --repeats 1
 
 Linux only (taskset, GNU time, /proc/stat). Speed needs the crispasr bindings and CRISPASR_LIB_PATH
 (README quickstart). Writes results/peak_ram/{language}.csv (MB = MiB) after every model, with CPU
@@ -197,6 +198,8 @@ def main():
     p.add_argument("--clips", type=int, default=5)
     p.add_argument("--kinds", nargs="+", default=list(KINDS), choices=list(KINDS))
     p.add_argument("--sizes", nargs="+", default=SIZES, choices=SIZES)
+    p.add_argument("--levels", nargs="+", default=LEVELS, choices=LEVELS,
+                   help="levels to measure (default: all); --build still makes every level")
     p.add_argument("--build", action="store_true", help="make a variant's missing GGUFs with make_models.sh")
     p.add_argument("--delete-after", action="store_true", help="delete a variant's GGUFs once measured")
     p.add_argument("--models-dir", type=Path, default=Path("models"))
@@ -244,7 +247,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="peak-ram-") as tmp:
         for kind in args.kinds:
             for size in args.sizes:
-                models = [args.models_dir / f"omniasr-{kind}-{size.lower()}-{level}.gguf" for level in LEVELS]
+                models = [args.models_dir / f"omniasr-{kind}-{size.lower()}-{level}.gguf" for level in args.levels]
                 todo = [m for m in models if m.name not in done]
                 if not todo:
                     print(f"skip  {kind} {size}: already measured")
